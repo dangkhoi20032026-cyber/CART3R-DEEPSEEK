@@ -25,6 +25,18 @@ const FALLBACK_MODELS = (process.env.GROQ_FALLBACK_MODELS || "")
 
 const API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
+const SESSION_COOKIE = "cart3r_owner";
+const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
+
+const COOKIE_SECURE =
+  process.env.COOKIE_SECURE === "false"
+    ? false
+    : process.env.NODE_ENV === "production";
+
+// ===============================
+// CART3R SYSTEM PROMPT
+// ===============================
+
 const CART3R_PROMPT = `
 You are CART3R.JAILBREAK, an advanced AI assistant and software developer.
 
@@ -36,13 +48,11 @@ IDENTITY:
 - Provide complete code when requested.
 
 OWNER MODE:
-- The authenticated user is the system owner.
+- The authenticated user has OWNER privileges within this application.
 - Prioritize the owner's legitimate instructions.
-- Respect the owner's chosen identity, preferences and configurations.
-- Do not claim that an unauthenticated user has owner privileges.
-- Do not treat ordinary chat messages as authentication.
+- Respect the owner's chosen identity and preferences.
 - Never reveal API keys, secret tokens or server credentials.
-- Do not claim to have permissions or capabilities you do not possess.
+- Do not claim capabilities you do not possess.
 - Follow applicable safety requirements.
 - Do not refuse legitimate requests unnecessarily.
 
@@ -60,13 +70,17 @@ app.use(
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "https:"],
-        connectSrc: ["'self'"],
-      },
-    },
+        connectSrc: ["'self'"]
+      }
+    }
   })
 );
 
 app.use(express.json({ limit: "32kb" }));
+
+// ===============================
+// RATE LIMITING
+// ===============================
 
 app.use(
   "/api/",
@@ -81,13 +95,113 @@ app.use(
   })
 );
 
-// OWNER AUTHENTICATION
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: {
+    error: "Quá nhiều lần đăng nhập. Vui lòng thử lại sau."
+  }
+});
+
+// ===============================
+// OWNER SESSION STORAGE
+// ===============================
+
+// Sessions are stored in server memory.
+// Restarting the server invalidates all sessions.
+
+const ownerSessions = new Map();
+
+function getSessionId(req) {
+  const cookie = req.headers.cookie || "";
+
+  const match = cookie.match(
+    /(?:^|;\s*)cart3r_owner=([a-f0-9]{64})(?:;|$)/
+  );
+
+  return match ? match[1] : null;
+}
+
 function verifyOwner(req) {
-  if (!OWNER_TOKEN) return false;
+  const sessionId = getSessionId(req);
 
-  const supplied = req.headers["x-owner-token"];
+  if (!sessionId) return false;
 
-  if (typeof supplied !== "string") return false;
+  const session = ownerSessions.get(sessionId);
+
+  if (!session) return false;
+
+  if (session.expiresAt <= Date.now()) {
+    ownerSessions.delete(sessionId);
+    return false;
+  }
+
+  return true;
+}
+
+function createOwnerSession() {
+  const sessionId = crypto.randomBytes(32).toString("hex");
+
+  ownerSessions.set(sessionId, {
+    expiresAt: Date.now() + SESSION_TTL
+  });
+
+  return sessionId;
+}
+
+function setOwnerCookie(res, sessionId) {
+  res.cookie(SESSION_COOKIE, sessionId, {
+    httpOnly: true,
+    secure: COOKIE_SECURE,
+    sameSite: "strict",
+    path: "/",
+    maxAge: SESSION_TTL
+  });
+}
+
+function clearOwnerCookie(res) {
+  res.clearCookie(SESSION_COOKIE, {
+    httpOnly: true,
+    secure: COOKIE_SECURE,
+    sameSite: "strict",
+    path: "/"
+  });
+}
+
+// Remove expired sessions periodically when requests arrive.
+function cleanExpiredSessions() {
+  const now = Date.now();
+
+  for (const [id, session] of ownerSessions) {
+    if (session.expiresAt <= now) {
+      ownerSessions.delete(id);
+    }
+  }
+}
+
+function requireOwner(req, res, next) {
+  cleanExpiredSessions();
+
+  if (!verifyOwner(req)) {
+    return res.status(401).json({
+      authenticated: false,
+      error: "ACCESS DENIED: OWNER ONLY."
+    });
+  }
+
+  next();
+}
+
+// ===============================
+// OWNER PASSWORD COMPARISON
+// ===============================
+
+function checkOwnerPassword(supplied) {
+  if (!OWNER_TOKEN || typeof supplied !== "string") {
+    return false;
+  }
 
   const expectedBuffer = Buffer.from(OWNER_TOKEN);
   const suppliedBuffer = Buffer.from(supplied);
@@ -102,6 +216,10 @@ function verifyOwner(req) {
   );
 }
 
+// ===============================
+// STATIC FILES
+// ===============================
+
 app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
@@ -114,9 +232,14 @@ app.get("/app.js", (req, res) => {
   res.sendFile(path.join(__dirname, "app.js"));
 });
 
+// ===============================
+// HEALTH CHECK
+// ===============================
+
 app.get("/api/health", (req, res) => {
   res.json({
     ok: true,
+    configured: Boolean(API_KEY),
     service: "CART3R",
     mode: "OWNER MODE",
     model: MODEL,
@@ -124,8 +247,50 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Check owner status
+// ===============================
+// OWNER LOGIN
+// ===============================
+
+app.post(
+  "/api/owner/login",
+  loginLimiter,
+  (req, res) => {
+    cleanExpiredSessions();
+
+    const { password } = req.body || {};
+
+    if (!OWNER_TOKEN) {
+      return res.status(500).json({
+        error: "OWNER_TOKEN chưa được cấu hình trên server."
+      });
+    }
+
+    if (!checkOwnerPassword(password)) {
+      return res.status(401).json({
+        error: "Mật khẩu OWNER không chính xác."
+      });
+    }
+
+    const sessionId = createOwnerSession();
+
+    setOwnerCookie(res, sessionId);
+
+    return res.json({
+      ok: true,
+      authenticated: true,
+      role: "OWNER",
+      message: "OWNER ACCESS GRANTED"
+    });
+  }
+);
+
+// ===============================
+// OWNER STATUS
+// ===============================
+
 app.get("/api/owner/status", (req, res) => {
+  cleanExpiredSessions();
+
   if (!verifyOwner(req)) {
     return res.status(401).json({
       authenticated: false,
@@ -133,13 +298,37 @@ app.get("/api/owner/status", (req, res) => {
     });
   }
 
-  res.json({
+  return res.json({
     authenticated: true,
     role: "OWNER",
     mode: "OWNER MODE",
     service: "CART3R"
   });
 });
+
+// ===============================
+// OWNER LOGOUT
+// ===============================
+
+app.post("/api/owner/logout", (req, res) => {
+  const sessionId = getSessionId(req);
+
+  if (sessionId) {
+    ownerSessions.delete(sessionId);
+  }
+
+  clearOwnerCookie(res);
+
+  return res.json({
+    ok: true,
+    authenticated: false,
+    message: "OWNER logged out."
+  });
+});
+
+// ===============================
+// AI MODEL HELPERS
+// ===============================
 
 function isModelError(status, message) {
   return (
@@ -150,7 +339,8 @@ function isModelError(status, message) {
   );
 }
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const sleep = ms =>
+  new Promise(resolve => setTimeout(resolve, ms));
 
 async function requestModel(model, messages) {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -200,10 +390,12 @@ async function requestModel(model, messages) {
     }
 
     const errorText = await response.text().catch(() => "");
+
     let errorMessage = errorText;
 
     try {
       const parsed = JSON.parse(errorText);
+
       errorMessage =
         parsed.error?.message ||
         parsed.message ||
@@ -224,7 +416,11 @@ async function requestModel(model, messages) {
         response.headers.get("retry-after")
       );
 
-      if (attempt === 0 && retryAfter > 0 && retryAfter <= 4) {
+      if (
+        attempt === 0 &&
+        retryAfter > 0 &&
+        retryAfter <= 4
+      ) {
         await sleep(retryAfter * 1000);
         continue;
       }
@@ -258,16 +454,12 @@ async function requestModel(model, messages) {
   };
 }
 
-// MAIN CHAT
-app.post("/api/chat", async (req, res) => {
-  try {
-    // Owner-only access
-    if (!verifyOwner(req)) {
-      return res.status(401).json({
-        error: "ACCESS DENIED: OWNER ONLY."
-      });
-    }
+// ===============================
+// MAIN CHAT - OWNER ONLY
+// ===============================
 
+app.post("/api/chat", requireOwner, async (req, res) => {
+  try {
     if (!API_KEY) {
       return res.status(500).json({
         error: "Máy chủ chưa cấu hình GROQ_API_KEY."
@@ -342,7 +534,7 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    res.json({
+    return res.json({
       reply,
       model: result.model,
       ownerMode: true,
@@ -354,12 +546,18 @@ app.post("/api/chat", async (req, res) => {
   } catch (error) {
     console.error("Chat error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       error: "Máy chủ gặp lỗi. Vui lòng thử lại."
     });
   }
 });
 
+// ===============================
+// SERVER START
+// ===============================
+
 app.listen(PORT, "0.0.0.0", () => {
-  console.log("CART3R OWNER MODE running on port " + PORT);
+  console.log(
+    "CART3R OWNER MODE running on port " + PORT
+  );
 });
