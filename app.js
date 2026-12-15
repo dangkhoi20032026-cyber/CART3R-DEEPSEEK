@@ -1,3 +1,109 @@
+
+let ownerAuthenticated = false;
+
+function createOwnerLogin() {
+  const overlay = document.createElement("div");
+
+  overlay.id = "ownerLogin";
+
+  overlay.innerHTML = `
+    <div style="
+      background:#151515;
+      color:white;
+      padding:30px;
+      border:1px solid #c41414;
+      border-radius:15px;
+      width:85%;
+      max-width:350px;
+      text-align:center;
+      font-family:Arial;
+    ">
+      <h1 style="color:#ff3030">CART3R</h1>
+      <h2>OWNER ACCESS</h2>
+      <form id="ownerLoginForm">
+        <input
+          id="ownerPassword"
+          type="password"
+          placeholder="OWNER PASSWORD"
+          required
+          style="width:100%;padding:13px;box-sizing:border-box"
+        >
+        <button type="submit" style="
+          width:100%;
+          padding:13px;
+          margin-top:12px;
+          background:#c41414;
+          color:white;
+          border:0;
+        ">LOGIN</button>
+        <p id="ownerError" style="color:red"></p>
+      </form>
+    </div>
+  `;
+
+  Object.assign(overlay.style, {
+    position:"fixed",
+    inset:"0",
+    zIndex:"99999",
+    background:"#080808",
+    display:"flex",
+    justifyContent:"center",
+    alignItems:"center"
+  });
+
+  document.body.append(overlay);
+
+  $("#ownerLoginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+
+    const button = e.currentTarget.querySelector("button");
+    button.disabled = true;
+
+    try {
+      const response = await fetch("/api/owner/login", {
+        method:"POST",
+        credentials:"same-origin",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          password:$("#ownerPassword").value
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) throw new Error(data.error);
+
+      ownerAuthenticated = true;
+      overlay.remove();
+      showToast("OWNER ACCESS GRANTED");
+
+    } catch (error) {
+      $("#ownerError").textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+async function initializeOwner() {
+  try {
+    const response = await fetch("/api/owner/status", {
+      credentials:"same-origin"
+    });
+
+    const data = await response.json();
+
+    if (response.ok && data.authenticated) {
+      ownerAuthenticated = true;
+      return;
+    }
+  } catch (error) {
+    console.error(error);
+  }
+
+  createOwnerLogin();
+}
+
 const $ = (selector) => document.querySelector(selector);
 const messagesEl = $("#messages");
 const welcomeEl = $("#welcome");
