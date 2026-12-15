@@ -43,8 +43,7 @@ app.get("/api/health", (_req, res) => {
 app.post("/api/chat", async (req, res) => {
   if (!API_KEY) {
     return res.status(503).json({
-      error: "Server API key is not configured. Add DEEPSEEK_API_KEY to your .env file and restart the server."
-    });
+      error: "Server API key is not configured. Add GROQ_API_KEY to Render."
   }
 
   const messages = req.body?.messages;
