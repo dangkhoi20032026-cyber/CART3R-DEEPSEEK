@@ -1,76 +1,519 @@
-<!doctype html>
-<html lang="en">
+
+<!DOCTYPE html>
+<html lang="vi">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#090909">
-  <meta name="description" content="CART3R AI — a private, DeepSeek-powered chat interface.">
-  <title>CART3R AI — Command Interface</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#080808">
+  <meta name="description" content="CART3R AI - Your intelligent assistant">
+  <title>CART3R | AI Assistant</title>
   <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse at 50% 20%, #40101033, transparent 55%),
+        #080808;
+      color: #f5f5f5;
+      font-family: Inter, Arial, sans-serif;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      height: 72px;
+      padding: 0 5%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #090909eF;
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid #ffffff12;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 2px;
+    }
+
+    .brand-icon {
+      width: 39px;
+      height: 39px;
+      display: grid;
+      place-items: center;
+      border: 1px solid #e32b2b;
+      border-radius: 11px;
+      color: #ff4242;
+      background: #b3131318;
+      box-shadow: 0 0 22px #e31b1b20;
+    }
+
+    .brand span {
+      color: #f12c2c;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .role-badge {
+      font-size: 11px;
+      letter-spacing: 1px;
+      padding: 8px 12px;
+      border: 1px solid #393939;
+      border-radius: 30px;
+      color: #aaa;
+      background: #151515;
+    }
+
+    .role-badge.owner {
+      color: #ff5555;
+      border-color: #a51c1c;
+    }
+
+    .owner-button {
+      border: 1px solid #a91c1c;
+      background: #a91c1c;
+      color: white;
+      padding: 11px 16px;
+      border-radius: 9px;
+      font-size: 11px;
+      letter-spacing: 1px;
+      transition: .2s;
+    }
+
+    .owner-button:hover {
+      background: #d32929;
+      box-shadow: 0 0 20px #ed292933;
+    }
+
+    .main {
+      width: min(900px, 100%);
+      min-height: calc(100vh - 72px);
+      margin: auto;
+      padding: 35px 20px 20px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .welcome {
+      margin: auto 0;
+      text-align: center;
+      padding: 45px 10px;
+      animation: appear .6s ease;
+    }
+
+    @keyframes appear {
+      from {
+        opacity: 0;
+        transform: translateY(15px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .logo {
+      width: 95px;
+      height: 95px;
+      margin: 0 auto 25px;
+      display: grid;
+      place-items: center;
+      border-radius: 25px;
+      border: 1px solid #ed3030;
+      color: #ff4545;
+      font-size: 38px;
+      font-weight: 900;
+      background: linear-gradient(145deg, #291010, #0b0b0b);
+      box-shadow:
+        0 0 35px #e21c1c30,
+        inset 0 0 20px #d91c1c15;
+    }
+
+    .welcome h1 {
+      font-size: clamp(27px, 6vw, 43px);
+      letter-spacing: 3px;
+      margin: 0 0 12px;
+      font-weight: 900;
+    }
+
+    .welcome h1 span {
+      color: #f02c2c;
+    }
+
+    .welcome p {
+      color: #929292;
+      font-size: 14px;
+      line-height: 1.7;
+    }
+
+    .welcome .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 18px;
+      padding: 9px 15px;
+      border: 1px solid #263d2d;
+      border-radius: 30px;
+      background: #102017;
+      color: #70d78b;
+      font-size: 11px;
+      letter-spacing: 1px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #48d875;
+      box-shadow: 0 0 10px #48d875;
+    }
+
+    .suggestions {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin-top: 30px;
+    }
+
+    .suggestion {
+      padding: 11px 15px;
+      color: #c8c8c8;
+      border: 1px solid #303030;
+      border-radius: 10px;
+      background: #151515;
+      font-size: 12px;
+    }
+
+    .suggestion:hover {
+      border-color: #a91c1c;
+      color: white;
+    }
+
+    .messages {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding: 20px 0 30px;
+    }
+
+    .message {
+      max-width: 88%;
+      padding: 15px 18px;
+      border-radius: 15px;
+      line-height: 1.7;
+      font-size: 14px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      animation: appear .2s ease;
+    }
+
+    .message.user {
+      align-self: flex-end;
+      background: linear-gradient(135deg, #a91c1c, #731414);
+      border: 1px solid #d62c2c55;
+      border-bottom-right-radius: 4px;
+    }
+
+    .message.assistant {
+      align-self: flex-start;
+      background: #171717;
+      border: 1px solid #303030;
+      border-bottom-left-radius: 4px;
+    }
+
+    .composer {
+      display: flex;
+      align-items: flex-end;
+      gap: 12px;
+      padding: 12px;
+      background: #141414;
+      border: 1px solid #393939;
+      border-radius: 17px;
+      box-shadow: 0 10px 40px #0008;
+      transition: .2s;
+    }
+
+    .composer:focus-within {
+      border-color: #a91c1c;
+      box-shadow: 0 0 20px #b71b1b15;
+    }
+
+    .composer textarea {
+      flex: 1;
+      min-width: 0;
+      max-height: 180px;
+      resize: vertical;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: white;
+      padding: 12px;
+      font: inherit;
+      font-size: 14px;
+    }
+
+    .composer textarea::placeholder {
+      color: #707070;
+    }
+
+    .composer button {
+      min-width: 75px;
+      padding: 13px 18px;
+      color: white;
+      background: #b51c1c;
+      border: none;
+      border-radius: 11px;
+      font-size: 12px;
+      letter-spacing: 1px;
+      transition: .2s;
+    }
+
+    .composer button:hover {
+      background: #e32b2b;
+    }
+
+    .composer button:disabled {
+      opacity: .5;
+      cursor: wait;
+    }
+
+    .disclaimer {
+      margin: 13px 0 0;
+      text-align: center;
+      color: #656565;
+      font-size: 11px;
+    }
+
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: #000d;
+      backdrop-filter: blur(8px);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .modal-card {
+      position: relative;
+      width: min(370px, 100%);
+      padding: 30px;
+      border: 1px solid #a91c1c;
+      border-radius: 18px;
+      background: #141414;
+      box-shadow: 0 0 50px #a91c1c20;
+    }
+
+    .modal-card h2 {
+      color: #ff3c3c;
+      letter-spacing: 2px;
+    }
+
+    .modal-card p {
+      color: #929292;
+      font-size: 13px;
+    }
+
+    .close-button {
+      position: absolute;
+      top: 12px;
+      right: 15px;
+      color: white;
+      background: transparent;
+      border: none;
+      font-size: 26px;
+    }
+
+    .modal-card form {
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      margin-top: 22px;
+    }
+
+    .modal-card input {
+      width: 100%;
+      padding: 14px;
+      color: white;
+      background: #090909;
+      border: 1px solid #3b3b3b;
+      border-radius: 9px;
+      outline: none;
+    }
+
+    .modal-card input:focus {
+      border-color: #d32b2b;
+    }
+
+    .modal-card form button {
+      padding: 14px;
+      color: white;
+      background: #b51c1c;
+      border: none;
+      border-radius: 9px;
+      letter-spacing: 1px;
+    }
+
+    .error {
+      color: #ff5656 !important;
+    }
+
+    @media (max-width: 520px) {
+      .topbar {
+        height: 64px;
+        padding: 0 12px;
+      }
+
+      .brand {
+        font-size: 16px;
+        gap: 7px;
+      }
+
+      .brand-icon {
+        width: 34px;
+        height: 34px;
+      }
+
+      .header-actions {
+        gap: 7px;
+      }
+
+      .owner-button {
+        padding: 10px;
+        font-size: 10px;
+      }
+
+      .role-badge {
+        padding: 7px 9px;
+        font-size: 9px;
+      }
+
+      .main {
+        min-height: calc(100vh - 64px);
+        padding: 20px 13px 15px;
+      }
+
+      .welcome {
+        padding: 30px 0;
+      }
+
+      .message {
+        max-width: 94%;
+      }
+    }
+  </style>
 </head>
+
 <body>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <div class="brand">
-        <div class="brand-mark">C</div>
-        <div><strong>CART3R<span> AI</span></strong><small>INTELLIGENCE INTERFACE</small></div>
-        <button class="icon-btn close-sidebar" id="closeSidebar" aria-label="Close menu">×</button>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">C3</div>
+      CART3R<span>.AI</span>
+    </div>
+
+    <div class="header-actions">
+      <span id="roleBadge" class="role-badge">USER</span>
+      <button id="ownerButton" class="owner-button">
+        OWNER LOGIN
+      </button>
+    </div>
+  </header>
+
+  <main class="main">
+    <section class="welcome" id="welcome">
+      <div class="logo">C3</div>
+
+      <h1>CART3R<span>.</span>JAILBREAK</h1>
+
+      <p>
+        YOUR AI. YOUR INTELLIGENCE.<br>
+        Trợ lý AI thế hệ mới, luôn sẵn sàng hỗ trợ bạn.
+      </p>
+
+      <div class="status">
+        <span class="status-dot"></span>
+        SYSTEM ONLINE
       </div>
-      <button class="new-chat" id="newChat"><span>＋</span> New conversation</button>
-      <div class="side-label">WORKSPACE</div>
-      <nav class="side-nav">
-        <button class="nav-item active"><span>⌂</span> Chat</button>
-        <button class="nav-item" id="clearHistory"><span>◷</span> Clear current chat</button>
-      </nav>
-      <div class="history-head"><span class="side-label">RECENT CHATS</span><span class="live-dot"></span></div>
-      <div class="history-list" id="historyList"></div>
-      <div class="sidebar-bottom">
-        <div class="provider-card">
-          <div class="provider-icon">DS</div>
-          <div><strong>DeepSeek API</strong><small id="connectionLabel">Checking connection…</small></div>
-          <span class="status-dot" id="statusDot"></span>
-        </div>
-        <div class="sidebar-foot">CART3R BUILD <b>1.0.0</b></div>
+
+      <div class="suggestions">
+        <button class="suggestion" data-prompt="Xin chào CART3R!">
+          ✦ Chào hỏi
+        </button>
+
+        <button class="suggestion" data-prompt="Viết cho tôi một đoạn code JavaScript.">
+          &lt;/&gt; Viết code
+        </button>
+
+        <button class="suggestion" data-prompt="Giải thích trí tuệ nhân tạo hoạt động như thế nào.">
+          ◈ Hỏi kiến thức
+        </button>
       </div>
-    </aside>
+    </section>
 
-    <main class="main">
-      <header class="topbar">
-        <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
-        <div class="top-title"><span class="crumb">WORKSPACE</span><span class="slash">/</span><strong>CHAT</strong></div>
-        <div class="top-right"><span class="secure-label"><i></i> PRIVATE SESSION</span><span class="model-pill">◆ <span id="modelName">deepseek-chat</span></span></div>
-      </header>
+    <section id="chatMessages" class="messages"></section>
 
-      <section class="chat-area" id="chatArea">
-        <div class="welcome" id="welcome">
-          <div class="welcome-emblem"><span>✳</span><i></i></div>
-          <div class="eyebrow"><span></span> CART3R INTELLIGENCE ONLINE</div>
-          <h1>Think beyond<br><em>the ordinary.</em></h1>
-          <p>Your AI workspace. Ask questions, explore ideas,<br class="desktop-only"> write code, and solve difficult problems.</p>
-          <div class="suggestions">
-            <button class="suggestion" data-prompt="Explain a difficult topic clearly, step by step."><b>⌁</b><span><strong>Explain a concept</strong><small>Make complex topics simple</small></span><i>↗</i></button>
-            <button class="suggestion" data-prompt="Help me design a clean, maintainable web application."><b>⌘</b><span><strong>Build something</strong><small>Plan and write code</small></span><i>↗</i></button>
-            <button class="suggestion" data-prompt="Review this idea and suggest improvements."><b>◇</b><span><strong>Explore an idea</strong><small>Think through possibilities</small></span><i>↗</i></button>
-            <button class="suggestion" data-prompt="Create a practical learning plan for a new skill."><b>↗</b><span><strong>Learn a new skill</strong><small>Get a focused roadmap</small></span><i>↗</i></button>
-          </div>
-        </div>
-        <div class="messages" id="messages" aria-live="polite"></div>
-      </section>
+    <form id="chatForm" class="composer">
+      <textarea
+        id="messageInput"
+        placeholder="Nhắn tin với CART3R..."
+        rows="1"
+        maxlength="12000"
+        required
+      ></textarea>
 
-      <footer class="composer-wrap">
-        <form class="composer" id="chatForm">
-          <textarea id="promptInput" rows="1" maxlength="12000" placeholder="Message CART3R…" aria-label="Message CART3R"></textarea>
-          <div class="composer-bottom">
-            <div class="composer-hint"><span class="spark">✳</span> DeepSeek-powered <span class="hint-divider">·</span> Verify important answers</div>
-            <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message"><span>↑</span></button>
-          </div>
-        </form>
-        <div class="disclaimer">AI can make mistakes. Check important information before relying on it.</div>
-      </footer>
-    </main>
+      <button id="sendButton" type="submit">
+        GỬI ↑
+      </button>
+    </form>
+
+    <p class="disclaimer">
+      CART3R AI có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.
+    </p>
+  </main>
+
+  <div id="ownerModal" class="modal hidden">
+    <div class="modal-card">
+      <button id="closeModal" class="close-button" type="button">×</button>
+
+      <h2>OWNER ACCESS</h2>
+      <p>Đăng nhập để xác thực quyền quản trị CART3R.</p>
+
+      <form id="ownerForm">
+        <input
+          id="ownerPassword"
+          type="password"
+          placeholder="Nhập mật khẩu OWNER"
+          autocomplete="current-password"
+          required
+        >
+
+        <button type="submit">AUTHENTICATE</button>
+      </form>
+
+      <p id="ownerError" class="error"></p>
+    </div>
   </div>
-  <div class="mobile-scrim" id="scrim"></div>
-  <div class="toast" id="toast" role="status"></div>
 </body>
 </html>
