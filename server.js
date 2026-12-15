@@ -41,10 +41,12 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.post("/api/chat", async (req, res) => {
-  if (!API_KEY) {
-    return res.status(503).json({
-      error: "Server API key is not configured. Add GROQ_API_KEY to Render."
-  }
+  
+if (!API_KEY) {
+  return res.status(503).json({
+    error: "Server API key is not configured. Add GROQ_API_KEY to Render."
+  });
+}
 
   const messages = req.body?.messages;
   if (!Array.isArray(messages) || messages.length === 0 || messages.length > 40) {
