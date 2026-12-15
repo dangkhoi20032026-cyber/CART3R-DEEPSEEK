@@ -1,398 +1,71 @@
 
+const $ = selector => document.querySelector(selector);
+
+const chatForm = $("#chatForm");
+const messageInput = $("#messageInput");
+const chatMessages = $("#chatMessages");
+const sendButton = $("#sendButton");
+const welcome = $("#welcome");
+
+const ownerModal = $("#ownerModal");
+const ownerButton = $("#ownerButton");
+const closeModal = $("#closeModal");
+const ownerForm = $("#ownerForm");
+const ownerPassword = $("#ownerPassword");
+const ownerError = $("#ownerError");
+const roleBadge = $("#roleBadge");
+
 let ownerAuthenticated = false;
+let messages = [];
+let sending = false;
 
-const $ = (selector) => document.querySelector(selector);
+function setOwnerStatus(authenticated) {
+  ownerAuthenticated = authenticated;
 
-const messagesEl = $("#messages");
-const welcomeEl = $("#welcome");
-const form = $("#chatForm");
-const input = $("#promptInput");
-const sendBtn = $("#sendBtn");
-const historyList = $("#historyList");
-
-let conversations = [];
-let activeId = null;
-let busy = false;
-
-// ===============================
-// CART3R OWNER LOGIN
-// ===============================
-
-function createOwnerLogin() {
-  if ($("#ownerLogin")) return;
-
-  const overlay = document.createElement("div");
-  overlay.id = "ownerLogin";
-
-  overlay.innerHTML = `
-    <div style="
-      background:#151515;
-      color:white;
-      padding:30px;
-      border:1px solid #c41414;
-      border-radius:15px;
-      width:85%;
-      max-width:350px;
-      text-align:center;
-      font-family:Arial;
-    ">
-      <h1 style="color:#ff3030">CART3R</h1>
-      <h2>OWNER ACCESS</h2>
-
-      <form id="ownerLoginForm">
-        <input
-          id="ownerPassword"
-          type="password"
-          placeholder="OWNER PASSWORD"
-          required
-          autocomplete="current-password"
-          style="width:100%;padding:13px;box-sizing:border-box"
-        >
-
-        <button type="submit" style="
-          width:100%;
-          padding:13px;
-          margin-top:12px;
-          background:#c41414;
-          color:white;
-          border:0;
-          cursor:pointer;
-        ">LOGIN</button>
-
-        <p id="ownerError" style="color:#ff5555"></p>
-      </form>
-    </div>
-  `;
-
-  Object.assign(overlay.style, {
-    position: "fixed",
-    inset: "0",
-    zIndex: "99999",
-    background: "#080808",
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center"
-  });
-
-  document.body.append(overlay);
-
-  $("#ownerLoginForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-
-    const button = e.currentTarget.querySelector("button");
-    const passwordInput = $("#ownerPassword");
-    const errorText = $("#ownerError");
-
-    button.disabled = true;
-    button.textContent = "VERIFYING...";
-    errorText.textContent = "";
-
-    try {
-      const response = await fetch("/api/owner/login", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          password: passwordInput.value
-        })
-      });
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(data.error || "OWNER LOGIN FAILED");
-      }
-
-      ownerAuthenticated = true;
-      passwordInput.value = "";
-      overlay.remove();
-
-      showToast("OWNER ACCESS GRANTED");
-
-    } catch (error) {
-      errorText.textContent = error.message;
-    } finally {
-      if (button.isConnected) {
-        button.disabled = false;
-        button.textContent = "LOGIN";
-      }
-    }
-  });
+  roleBadge.textContent = authenticated ? "OWNER" : "USER";
+  roleBadge.classList.toggle("owner", authenticated);
+  ownerButton.textContent = authenticated ? "OWNER LOGOUT" : "OWNER LOGIN";
 }
 
-async function initializeOwner() {
+function addMessage(role, content) {
+  welcome.classList.add("hidden");
+
+  const element = document.createElement("div");
+  element.className = `message ${role}`;
+  element.textContent = content;
+
+  chatMessages.appendChild(element);
+  element.scrollIntoView({ behavior: "smooth", block: "end" });
+
+  return element;
+}
+
+async function checkOwner() {
   try {
     const response = await fetch("/api/owner/status", {
       credentials: "same-origin"
     });
 
-    const data = await response.json().catch(() => ({}));
-
-    if (response.ok && data.authenticated === true) {
-      ownerAuthenticated = true;
-      return;
-    }
-  } catch (error) {
-    console.error("OWNER STATUS ERROR:", error);
+    setOwnerStatus(response.ok);
+  } catch {
+    setOwnerStatus(false);
   }
-
-  ownerAuthenticated = false;
-  createOwnerLogin();
 }
-
-// ===============================
-// CONVERSATIONS
-// ===============================
-
-function newConversation() {
-  const chat = {
-    id: crypto.randomUUID(),
-    title: "New conversation",
-    messages: []
-  };
-
-  conversations.unshift(chat);
-  activeId = chat.id;
-
-  render();
-  input.focus();
-}
-
-function activeChat() {
-  return conversations.find(c => c.id === activeId);
-}
-
-function renderHistory() {
-  historyList.replaceChildren();
-
-  conversations.forEach(chat => {
-    const button = document.createElement("button");
-
-    button.className = "history-item";
-    button.textContent = chat.title;
-    button.title = chat.title;
-
-    button.addEventListener("click", () => {
-      activeId = chat.id;
-      render();
-    });
-
-    historyList.append(button);
-  });
-}
-
-function render() {
-  const chat = activeChat();
-  const hasMessages = Boolean(chat?.messages.length);
-
-  welcomeEl.style.display = hasMessages ? "none" : "block";
-  messagesEl.classList.toggle("visible", hasMessages);
-  messagesEl.replaceChildren();
-
-  if (chat) {
-    chat.messages.forEach((message, index) => {
-      messagesEl.append(createMessage(message, index));
-    });
-  }
-
-  renderHistory();
-
-  window.scrollTo({
-    top: document.body.scrollHeight,
-    behavior: "smooth"
-  });
-}
-
-// ===============================
-// MESSAGE FORMATTING
-// ===============================
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, ch => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  })[ch]);
-}
-
-function formatText(text) {
-  let escaped = escapeHtml(text);
-  const blocks = [];
-
-  escaped = escaped.replace(
-    /```([\w-]*)\n?([\s\S]*?)```/g,
-    (_match, lang, code) => {
-      const token = `@@CODE${blocks.length}@@`;
-      blocks.push(`<pre><code>${code.trim()}</code></pre>`);
-      return token;
-    }
-  );
-
-  escaped = escaped.replace(
-    /`([^`\n]+)`/g,
-    "<code>$1</code>"
-  );
-
-  escaped = escaped.replace(
-    /\*\*([^*]+)\*\*/g,
-    "<strong>$1</strong>"
-  );
-
-  const paragraphs = escaped.split(/\n{2,}/).map(part => {
-    const codeToken = part.match(/^@@CODE(\d+)@@$/);
-
-    if (codeToken) {
-      return blocks[Number(codeToken[1])];
-    }
-
-    const lines = part.split("\n");
-
-    if (lines.every(line => /^\s*[-*]\s+/.test(line))) {
-      return `<ul>${lines.map(line =>
-        `<li>${line.replace(/^\s*[-*]\s+/, "")}</li>`
-      ).join("")}</ul>`;
-    }
-
-    return `<p>${part.replace(/\n/g, "<br>")}</p>`;
-  });
-
-  return paragraphs.join("");
-}
-
-function createMessage(message, index) {
-  const article = document.createElement("article");
-  article.className = `message ${message.role}`;
-
-  const avatar = document.createElement("div");
-  avatar.className = "avatar";
-  avatar.textContent = message.role === "user" ? "Y" : "C";
-
-  const body = document.createElement("div");
-  body.className = "message-body";
-
-  const role = document.createElement("div");
-  role.className = "message-role";
-  role.textContent = message.role === "user" ? "YOU" : "CART3R AI";
-
-  const content = document.createElement("div");
-  content.className = "message-content";
-  content.innerHTML = formatText(message.content);
-
-  body.append(role, content);
-
-  if (message.role === "assistant") {
-    const actions = document.createElement("div");
-    actions.className = "message-actions";
-
-    const copy = document.createElement("button");
-    copy.className = "copy-btn";
-    copy.textContent = "Copy response";
-
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(message.content);
-        showToast("Response copied");
-      } catch {
-        showToast("Could not copy response");
-      }
-    });
-
-    actions.append(copy);
-    body.append(actions);
-  }
-
-  article.append(avatar, body);
-
-  return article;
-}
-
-// ===============================
-// TOAST AND LOADING
-// ===============================
-
-function showToast(text) {
-  const toast = $("#toast");
-
-  if (!toast) return;
-
-  toast.textContent = text;
-  toast.classList.add("show");
-
-  clearTimeout(showToast.timer);
-
-  showToast.timer = setTimeout(() => {
-    toast.classList.remove("show");
-  }, 2200);
-}
-
-function setBusy(value) {
-  busy = value;
-
-  sendBtn.disabled = value;
-  sendBtn.innerHTML = value
-    ? "<span>…</span>"
-    : "<span>↑</span>";
-}
-
-function addTyping() {
-  const row = document.createElement("article");
-
-  row.className = "message";
-  row.id = "typingIndicator";
-
-  row.innerHTML = `
-    <div class="avatar">C</div>
-    <div class="message-body">
-      <div class="message-role">CART3R AI</div>
-      <div class="typing">
-        <span></span>
-        <span></span>
-        <span></span>
-      </div>
-    </div>
-  `;
-
-  messagesEl.append(row);
-  messagesEl.classList.add("visible");
-  welcomeEl.style.display = "none";
-}
-
-// ===============================
-// SEND MESSAGE
-// ===============================
 
 async function sendMessage(text) {
-  const prompt = text.trim();
+  if (sending || !text.trim()) return;
 
-  if (!prompt || busy) return;
+  sending = true;
+  sendButton.disabled = true;
 
-  if (!activeChat()) {
-    newConversation();
-  }
-
-  const chat = activeChat();
-
-  chat.messages.push({
+  messages.push({
     role: "user",
-    content: prompt
+    content: text.trim()
   });
 
-  if (chat.title === "New conversation") {
-    chat.title =
-      prompt.slice(0, 36) +
-      (prompt.length > 36 ? "…" : "");
-  }
+  addMessage("user", text.trim());
 
-  input.value = "";
-  input.style.height = "auto";
-
-  render();
-  addTyping();
-  setBusy(true);
+  const loading = addMessage("assistant", "CART3R đang suy nghĩ...");
 
   try {
     const response = await fetch("/api/chat", {
@@ -402,129 +75,111 @@ async function sendMessage(text) {
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        messages: chat.messages.map(({ role, content }) => ({
-          role,
-          content
-        }))
+        messages
       })
     });
 
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      if (response.status === 401 || response.status === 403) {
-        ownerAuthenticated = false;
-        createOwnerLogin();
-      }
-
-      throw new Error(
-        data.error || `Request failed (${response.status})`
-      );
-    }
-
-    chat.messages.push({
-      role: "assistant",
-      content: data.reply || "No response received."
-    });
-
-    $("#modelName").textContent = data.model || "CART3R";
-
-  } catch (error) {
-    chat.messages.push({
-      role: "assistant",
-      content: `**Connection error**\n\n${error.message}`
-    });
-  } finally {
-    $("#typingIndicator")?.remove();
-
-    setBusy(false);
-    render();
-    input.focus();
-  }
-}
-
-// ===============================
-// EVENT LISTENERS
-// ===============================
-
-form.addEventListener("submit", event => {
-  event.preventDefault();
-  sendMessage(input.value);
-});
-
-input.addEventListener("input", () => {
-  input.style.height = "auto";
-
-  input.style.height =
-    `${Math.min(input.scrollHeight, 180)}px`;
-});
-
-input.addEventListener("keydown", event => {
-  if (event.key === "Enter" && !event.shiftKey) {
-    event.preventDefault();
-    form.requestSubmit();
-  }
-});
-
-$("#newChat").addEventListener("click", newConversation);
-
-$("#clearHistory").addEventListener("click", () => {
-  if (!activeChat()) return;
-
-  activeChat().messages = [];
-  activeChat().title = "New conversation";
-
-  render();
-  showToast("Current conversation cleared");
-});
-
-document.querySelectorAll(".suggestion").forEach(button => {
-  button.addEventListener("click", () => {
-    sendMessage(button.dataset.prompt);
-  });
-});
-
-$("#menuBtn").addEventListener("click", () => {
-  $("#sidebar").classList.add("open");
-  $("#scrim").classList.add("show");
-});
-
-function closeSidebar() {
-  $("#sidebar").classList.remove("open");
-  $("#scrim").classList.remove("show");
-}
-
-$("#closeSidebar").addEventListener("click", closeSidebar);
-$("#scrim").addEventListener("click", closeSidebar);
-
-// ===============================
-// SERVER HEALTH
-// ===============================
-
-async function checkHealth() {
-  try {
-    const response = await fetch("/api/health");
     const data = await response.json();
 
-    const configured = Boolean(data.configured);
+    if (!response.ok) {
+      throw new Error(data.error || "Không thể gửi tin nhắn.");
+    }
 
-    $("#connectionLabel").textContent = configured
-      ? "Ready · " + data.model
-      : "API key not configured";
+    loading.textContent = data.reply;
 
-    $("#statusDot").classList.toggle("ok", configured);
+    messages.push({
+      role: "assistant",
+      content: data.reply
+    });
 
-    $("#modelName").textContent = data.model || "CART3R";
-
-  } catch {
-    $("#connectionLabel").textContent = "Server unavailable";
+  } catch (error) {
+    loading.textContent = "Lỗi: " + error.message;
+  } finally {
+    sending = false;
+    sendButton.disabled = false;
+    messageInput.focus();
   }
 }
 
-// ===============================
-// START CART3R
-// ===============================
+chatForm.addEventListener("submit", async event => {
+  event.preventDefault();
 
-newConversation();
-initializeOwner();
-checkHealth();
+  const text = messageInput.value;
+
+  if (!text.trim()) return;
+
+  messageInput.value = "";
+  await sendMessage(text);
+});
+
+messageInput.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    chatForm.requestSubmit();
+  }
+});
+
+ownerButton.addEventListener("click", async () => {
+  if (ownerAuthenticated) {
+    try {
+      await fetch("/api/owner/logout", {
+        method: "POST",
+        credentials: "same-origin"
+      });
+
+      setOwnerStatus(false);
+    } catch {
+      alert("Không thể đăng xuất. Hãy thử lại.");
+    }
+
+    return;
+  }
+
+  ownerError.textContent = "";
+  ownerPassword.value = "";
+  ownerModal.classList.remove("hidden");
+});
+
+closeModal.addEventListener("click", () => {
+  ownerModal.classList.add("hidden");
+});
+
+ownerModal.addEventListener("click", event => {
+  if (event.target === ownerModal) {
+    ownerModal.classList.add("hidden");
+  }
+});
+
+ownerForm.addEventListener("submit", async event => {
+  event.preventDefault();
+
+  ownerError.textContent = "";
+
+  try {
+    const response = await fetch("/api/owner/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        password: ownerPassword.value
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Đăng nhập thất bại.");
+    }
+
+    setOwnerStatus(true);
+    ownerModal.classList.add("hidden");
+    ownerPassword.value = "";
+
+  } catch (error) {
+    ownerError.textContent = error.message;
+  }
+});
+
+checkOwner();
