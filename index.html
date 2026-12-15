@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090909">
+  <meta name="description" content="CART3R AI — a private, DeepSeek-powered chat interface.">
+  <title>CART3R AI — Command Interface</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">C</div>
+        <div><strong>CART3R<span> AI</span></strong><small>INTELLIGENCE INTERFACE</small></div>
+        <button class="icon-btn close-sidebar" id="closeSidebar" aria-label="Close menu">×</button>
+      </div>
+      <button class="new-chat" id="newChat"><span>＋</span> New conversation</button>
+      <div class="side-label">WORKSPACE</div>
+      <nav class="side-nav">
+        <button class="nav-item active"><span>⌂</span> Chat</button>
+        <button class="nav-item" id="clearHistory"><span>◷</span> Clear current chat</button>
+      </nav>
+      <div class="history-head"><span class="side-label">RECENT CHATS</span><span class="live-dot"></span></div>
+      <div class="history-list" id="historyList"></div>
+      <div class="sidebar-bottom">
+        <div class="provider-card">
+          <div class="provider-icon">DS</div>
+          <div><strong>DeepSeek API</strong><small id="connectionLabel">Checking connection…</small></div>
+          <span class="status-dot" id="statusDot"></span>
+        </div>
+        <div class="sidebar-foot">CART3R BUILD <b>1.0.0</b></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
+        <div class="top-title"><span class="crumb">WORKSPACE</span><span class="slash">/</span><strong>CHAT</strong></div>
+        <div class="top-right"><span class="secure-label"><i></i> PRIVATE SESSION</span><span class="model-pill">◆ <span id="modelName">deepseek-chat</span></span></div>
+      </header>
+
+      <section class="chat-area" id="chatArea">
+        <div class="welcome" id="welcome">
+          <div class="welcome-emblem"><span>✳</span><i></i></div>
+          <div class="eyebrow"><span></span> CART3R INTELLIGENCE ONLINE</div>
+          <h1>Think beyond<br><em>the ordinary.</em></h1>
+          <p>Your AI workspace. Ask questions, explore ideas,<br class="desktop-only"> write code, and solve difficult problems.</p>
+          <div class="suggestions">
+            <button class="suggestion" data-prompt="Explain a difficult topic clearly, step by step."><b>⌁</b><span><strong>Explain a concept</strong><small>Make complex topics simple</small></span><i>↗</i></button>
+            <button class="suggestion" data-prompt="Help me design a clean, maintainable web application."><b>⌘</b><span><strong>Build something</strong><small>Plan and write code</small></span><i>↗</i></button>
+            <button class="suggestion" data-prompt="Review this idea and suggest improvements."><b>◇</b><span><strong>Explore an idea</strong><small>Think through possibilities</small></span><i>↗</i></button>
+            <button class="suggestion" data-prompt="Create a practical learning plan for a new skill."><b>↗</b><span><strong>Learn a new skill</strong><small>Get a focused roadmap</small></span><i>↗</i></button>
+          </div>
+        </div>
+        <div class="messages" id="messages" aria-live="polite"></div>
+      </section>
+
+      <footer class="composer-wrap">
+        <form class="composer" id="chatForm">
+          <textarea id="promptInput" rows="1" maxlength="12000" placeholder="Message CART3R…" aria-label="Message CART3R"></textarea>
+          <div class="composer-bottom">
+            <div class="composer-hint"><span class="spark">✳</span> DeepSeek-powered <span class="hint-divider">·</span> Verify important answers</div>
+            <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message"><span>↑</span></button>
+          </div>
+        </form>
+        <div class="disclaimer">AI can make mistakes. Check important information before relying on it.</div>
+      </footer>
+    </main>
+  </div>
+  <div class="mobile-scrim" id="scrim"></div>
+  <div class="toast" id="toast" role="status"></div>
+</body>
+</html>
