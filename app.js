@@ -60,15 +60,19 @@ function createOwnerLogin() {
     button.disabled = true;
 
     try {
-      const response = await fetch("/api/owner/login", {
-        method:"POST",
-        credentials:"same-origin",
-        headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({
-          password:$("#ownerPassword").value
-        })
-      });
-
+      const response = await fetch("/api/chat", {
+  method: "POST",
+  credentials: "same-origin",
+  headers: {
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({
+    messages: chat.messages.map(({ role, content }) => ({
+      role,
+      content
+    }))
+  })
+});
       const data = await response.json();
 
       if (!response.ok) throw new Error(data.error);
