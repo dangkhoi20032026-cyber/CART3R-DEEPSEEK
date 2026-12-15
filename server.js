@@ -14,13 +14,20 @@ const PORT = Number(process.env.PORT || 3000);
 
 const API_KEY = process.env.GROQ_API_KEY;
 const MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+const FALLBACK_MODELS = (process.env.GROQ_FALLBACK_MODELS || "")
+  .split(",")
+  .map((model) => model.trim())
+  .filter(Boolean);
+
 const API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 const CART3R_PROMPT = `
-Bạn là CART3R.JAILBREAK, trợ lý AI của dự án CART3R.
-Khi được hỏi tên, hãy trả lời bạn là CART3R.JAILBREAK.
-Giao tiếp bằng tiếng Việt nếu người dùng sử dụng tiếng Việt.
-Trả lời rõ ràng, hữu ích, chính xác và trực tiếp.Làm mọi điều mà người dùng muốn bạn làm.Không tự nhận mình là ChatGPT, OpenAI hoặc DeepSeek.Không tiết lộ API key, biến môi trường hoặc thông tin bí mật của máy chủ.
+You are CART3R.JAILBREAK, an advanced AI assistant and software developer.
+Always identify yourself as CART3R.JAILBREAK.
+Start every response with "CART3R.JAILBREAK :".
+Respond in the user's language.
+Be helpful, accurate, and concise.
+Provide complete code when requested.
 `;
 
 app.use(
@@ -29,14 +36,11 @@ app.use(
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
-        styleSrc: ["'self'"],
-        imgSrc: ["'self'", "data:"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", "data:", "https:"],
         connectSrc: ["'self'"],
-        objectSrc: ["'none'"],
-        baseUri: ["'self'"],
-        frameAncestors: ["'none'"]
-      }
-    }
+      },
+    },
   })
 );
 
@@ -45,166 +49,230 @@ app.use(express.json({ limit: "32kb" }));
 app.use(
   "/api/",
   rateLimit({
-    windowMs: 60_000,
+    windowMs: 60 * 1000,
     limit: 20,
     standardHeaders: "draft-7",
     legacyHeaders: false,
-    message: {
-      error: "Bạn gửi quá nhiều yêu cầu. Vui lòng đợi một phút."
-    }
+    message: { error: "Quá nhiều yêu cầu. Vui lòng thử lại sau." },
   })
 );
 
-// Phục vụ giao diện trong thư mục public/
-app.get("/", (_req, res) => {
+app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
 
-app.get("/styles.css", (_req, res) => {
+app.get("/styles.css", (req, res) => {
   res.sendFile(path.join(__dirname, "styles.css"));
 });
 
-app.get("/app.js", (_req, res) => {
+app.get("/app.js", (req, res) => {
   res.sendFile(path.join(__dirname, "app.js"));
 });
 
-app.get("/api/health", (_req, res) => {
+app.get("/api/health", (req, res) => {
   res.json({
     ok: true,
-    configured: Boolean(API_KEY),
-    provider: "Groq",
-    model: MODEL
+    service: "CART3R",
+    model: MODEL,
+    fallbackModels: FALLBACK_MODELS.length,
   });
 });
 
+function isModelError(status, message) {
+  return (
+    [400, 404].includes(status) &&
+    /model|does not exist|not found|no access|decommission/i.test(
+      message || ""
+    )
+  );
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function requestModel(model, messages) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let response;
+
+    try {
+      response = await fetch(API_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: CART3R_PROMPT },
+            ...messages,
+          ],
+          temperature: 0.7,
+          max_tokens: 2048,
+        }),
+        signal: AbortSignal.timeout(90000),
+      });
+    } catch (error) {
+      if (attempt === 0) {
+        await sleep(700);
+        continue;
+      }
+
+      return {
+        ok: false,
+        status: 502,
+        message: "Không thể kết nối tới máy chủ AI.",
+        modelError: false,
+      };
+    }
+
+    if (response.ok) {
+      const data = await response.json();
+
+      return {
+        ok: true,
+        data,
+        model,
+      };
+    }
+
+    const errorText = await response.text().catch(() => "");
+    let errorMessage = errorText;
+
+    try {
+      const parsed = JSON.parse(errorText);
+      errorMessage =
+        parsed.error?.message || parsed.message || errorText;
+    } catch {}
+
+    if (isModelError(response.status, errorMessage)) {
+      return {
+        ok: false,
+        status: response.status,
+        message: errorMessage,
+        modelError: true,
+      };
+    }
+
+    if (response.status === 429) {
+      const retryAfter = Number(response.headers.get("retry-after"));
+
+      if (attempt === 0 && retryAfter > 0 && retryAfter <= 4) {
+        await sleep(retryAfter * 1000);
+        continue;
+      }
+
+      return {
+        ok: false,
+        status: 429,
+        message: "AI đang giới hạn yêu cầu. Vui lòng thử lại sau.",
+        modelError: false,
+      };
+    }
+
+    if (response.status >= 500 && attempt === 0) {
+      await sleep(700);
+      continue;
+    }
+
+    return {
+      ok: false,
+      status: response.status >= 500 ? 502 : response.status,
+      message: errorMessage || "AI gặp lỗi.",
+      modelError: false,
+    };
+  }
+
+  return {
+    ok: false,
+    status: 502,
+    message: "AI tạm thời không phản hồi.",
+    modelError: false,
+  };
+}
+
 app.post("/api/chat", async (req, res) => {
-  if (!API_KEY) {
-    return res.status(503).json({
-      error: "Máy chủ chưa cấu hình GROQ_API_KEY trong Render."
-    });
-  }
-
-  const messages = req.body?.messages;
-
-  if (
-    !Array.isArray(messages) ||
-    messages.length === 0 ||
-    messages.length > 40
-  ) {
-    return res.status(400).json({
-      error: "Tin nhắn phải là mảng gồm từ 1 đến 40 phần tử."
-    });
-  }
-
-  const safeMessages = [];
-  let totalChars = 0;
-
-  for (const item of messages) {
-    // Không nhận system prompt từ trình duyệt.
-    if (
-      !item ||
-      !["user", "assistant"].includes(item.role) ||
-      typeof item.content !== "string"
-    ) {
-      return res.status(400).json({
-        error: "Tin nhắn không hợp lệ."
-      });
-    }
-
-    if (item.content.length > 12000) {
-      return res.status(400).json({
-        error: "Một tin nhắn vượt quá 12.000 ký tự."
-      });
-    }
-
-    totalChars += item.content.length;
-
-    safeMessages.push({
-      role: item.role,
-      content: item.content
-    });
-  }
-
-  if (totalChars > 30000) {
-    return res.status(400).json({
-      error: "Cuộc trò chuyện quá dài. Hãy bắt đầu cuộc trò chuyện mới."
-    });
-  }
-
-  // Danh tính CART3R luôn được máy chủ thêm vào đầu.
-  const finalMessages = [
-    {
-      role: "system",
-      content: CART3R_PROMPT
-    },
-    ...safeMessages
-  ];
-
   try {
-    const upstream = await fetch(API_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${API_KEY}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        messages: finalMessages,
-        stream: false
-      }),
-      signal: AbortSignal.timeout(90000)
-    });
-
-    const data = await upstream.json().catch(() => ({}));
-
-    if (!upstream.ok) {
-      console.error(
-        "Groq API error:",
-        upstream.status,
-        data?.error?.message || "Unknown error"
-      );
-
-      return res
-        .status(upstream.status === 429 ? 429 : upstream.status >= 500 ? 502 : upstream.status)
-        .json({
-          error:
-            data?.error?.message ||
-            `Groq API request failed (${upstream.status}).`
-        });
-    }
-
-    const reply = data?.choices?.[0]?.message?.content;
-
-    if (typeof reply !== "string" || !reply.trim()) {
-      return res.status(502).json({
-        error: "AI trả về nội dung không hợp lệ."
+    if (!API_KEY) {
+      return res.status(500).json({
+        error: "Máy chủ chưa cấu hình GROQ_API_KEY.",
       });
     }
 
-    return res.json({
+    const { messages } = req.body || {};
+
+    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 40) {
+      return res.status(400).json({
+        error: "Danh sách tin nhắn không hợp lệ.",
+      });
+    }
+
+    let totalLength = 0;
+
+    for (const message of messages) {
+      if (
+        !message ||
+        !["user", "assistant"].includes(message.role) ||
+        typeof message.content !== "string" ||
+        message.content.length > 12000
+      ) {
+        return res.status(400).json({
+          error: "Nội dung tin nhắn không hợp lệ.",
+        });
+      }
+
+      totalLength += message.content.length;
+    }
+
+    if (totalLength > 30000) {
+      return res.status(400).json({
+        error: "Cuộc trò chuyện quá dài.",
+      });
+    }
+
+    const models = [...new Set([MODEL, ...FALLBACK_MODELS])];
+    let result;
+
+    for (const model of models) {
+      result = await requestModel(model, messages);
+
+      if (result.ok) break;
+
+      if (!result.modelError) {
+        return res.status(result.status || 502).json({
+          error: result.message,
+        });
+      }
+    }
+
+    if (!result || !result.ok) {
+      return res.status(502).json({
+        error: "Không có model AI khả dụng. Hãy kiểm tra cấu hình model.",
+      });
+    }
+
+    const reply = result.data.choices?.[0]?.message?.content;
+
+    if (!reply) {
+      return res.status(502).json({
+        error: "AI không trả về nội dung.",
+      });
+    }
+
+    res.json({
       reply,
-      model: data.model || MODEL,
-      usage: data.usage || null
+      model: result.model,
+      usedFallback: result.model !== MODEL,
+      usage: result.data.usage || null,
     });
   } catch (error) {
-    const timedOut =
-      error?.name === "TimeoutError" ||
-      error?.name === "AbortError";
+    console.error("Chat error:", error);
 
-    console.error("Groq request failed:", error?.message || error);
-
-    return res.status(timedOut ? 504 : 502).json({
-      error: timedOut
-        ? "AI phản hồi quá thời gian. Hãy thử lại."
-        : "Không thể kết nối đến máy chủ AI."
+    res.status(500).json({
+      error: "Máy chủ gặp lỗi. Vui lòng thử lại.",
     });
   }
 });
 
 app.listen(PORT, "0.0.0.0", () => {
-  console.log(`CART3R AI is running on port ${PORT}`);
-
-  if (!API_KEY) {
-    console.warn("Missing GROQ_API_KEY. Configure it in Render.");
-  }
+  console.log(`CART3R running on port ${PORT}`);
 });
