@@ -1,4 +1,3 @@
-
 import "dotenv/config";
 import express from "express";
 import helmet from "helmet";
@@ -22,10 +21,9 @@ const FALLBACK_MODELS = (process.env.GROQ_FALLBACK_MODELS || "")
 const COOKIE = "cart3r_owner";
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
 const COOKIE_SECURE = process.env.NODE_ENV === "production";
-
 const sessions = new Map();
 
-const SYSTEM_PROMPT = `
+const DEFAULT_SYSTEM_PROMPT = `
 You are CART3R.JAILBREAK, an advanced AI assistant and software developer.
 Always start every response with "CART3R.JAILBREAK :".
 Respond in the user's language.
@@ -34,7 +32,19 @@ Provide complete code when requested.
 Help users debug and improve software.
 Never reveal API keys, passwords or server credentials.
 Follow applicable safety requirements.
-`;
+`.trim();
+
+const adminSettings = {
+  chatEnabled: true,
+  systemPrompt: DEFAULT_SYSTEM_PROMPT
+};
+
+const stats = {
+  totalMessages: 0,
+  successfulReplies: 0,
+  failedReplies: 0,
+  startedAt: Date.now()
+};
 
 app.disable("x-powered-by");
 
@@ -105,6 +115,15 @@ function cleanSessions() {
   }
 }
 
+function requireOwner(req, res, next) {
+  if (!verifyOwner(req)) {
+    return res.status(401).json({
+      error: "Bạn cần đăng nhập OWNER."
+    });
+  }
+  next();
+}
+
 function comparePassword(password) {
   if (!OWNER_TOKEN || typeof password !== "string") return false;
 
@@ -150,7 +169,7 @@ app.get("/api/health", (req, res) => {
     ok: true,
     configured: Boolean(API_KEY),
     service: "CART3R",
-    mode: "PUBLIC CHAT + OWNER",
+    mode: "PUBLIC CHAT + OWNER CONTROL",
     model: MODEL
   });
 });
@@ -213,7 +232,45 @@ app.post("/api/owner/logout", (req, res) => {
   });
 });
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+app.get("/api/owner/dashboard", requireOwner, (req, res) => {
+  res.json({
+    ok: true,
+    settings: { ...adminSettings },
+    stats: {
+      ...stats,
+      uptimeSeconds: Math.floor((Date.now() - stats.startedAt) / 1000),
+      activeOwnerSessions: sessions.size
+    }
+  });
+});
+
+app.post("/api/owner/settings", requireOwner, (req, res) => {
+  const { chatEnabled, systemPrompt } = req.body || {};
+
+  if (typeof chatEnabled !== "boolean") {
+    return res.status(400).json({
+      error: "Trạng thái chat không hợp lệ."
+    });
+  }
+
+  if (
+    typeof systemPrompt !== "string" ||
+    systemPrompt.trim().length < 10 ||
+    systemPrompt.length > 8000
+  ) {
+    return res.status(400).json({
+      error: "System Prompt phải từ 10 đến 8000 ký tự."
+    });
+  }
+
+  adminSettings.chatEnabled = chatEnabled;
+  adminSettings.systemPrompt = systemPrompt.trim();
+
+  res.json({
+    ok: true,
+    settings: { ...adminSettings }
+  });
+});const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function isModelError(status, message) {
   return [400, 404].includes(status) &&
@@ -234,7 +291,7 @@ async function requestModel(model, messages) {
         body: JSON.stringify({
           model,
           messages: [
-            { role: "system", content: SYSTEM_PROMPT },
+            { role: "system", content: adminSettings.systemPrompt },
             ...messages
           ],
           temperature: 0.7,
@@ -311,10 +368,18 @@ async function requestModel(model, messages) {
   };
 }
 
-// PUBLIC CHAT: Không yêu cầu đăng nhập OWNER.
 app.post("/api/chat", chatLimiter, async (req, res) => {
+  const owner = verifyOwner(req);
+
   try {
+    if (!owner && !adminSettings.chatEnabled) {
+      return res.status(503).json({
+        error: "CART3R hiện đang tạm khóa chat bởi OWNER."
+      });
+    }
+
     if (!API_KEY) {
+      stats.failedReplies++;
       return res.status(500).json({
         error: "Máy chủ chưa cấu hình GROQ_API_KEY."
       });
@@ -351,6 +416,8 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       });
     }
 
+    stats.totalMessages++;
+
     const models = [...new Set([MODEL, ...FALLBACK_MODELS])];
     let result;
 
@@ -360,6 +427,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       if (result.ok) break;
 
       if (!result.modelError) {
+        stats.failedReplies++;
         return res.status(result.status || 502).json({
           error: result.message
         });
@@ -367,6 +435,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     }
 
     if (!result?.ok) {
+      stats.failedReplies++;
       return res.status(502).json({
         error: "Không có model AI khả dụng."
       });
@@ -375,12 +444,13 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     const reply = result.data.choices?.[0]?.message?.content;
 
     if (!reply) {
+      stats.failedReplies++;
       return res.status(502).json({
         error: "AI không trả về nội dung."
       });
     }
 
-    const owner = verifyOwner(req);
+    stats.successfulReplies++;
 
     res.json({
       reply,
@@ -392,6 +462,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     });
 
   } catch (error) {
+    stats.failedReplies++;
     console.error("Chat error:", error);
 
     res.status(500).json({
