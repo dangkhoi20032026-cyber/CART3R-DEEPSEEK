@@ -56,7 +56,17 @@ app.use(
 );
 
 // Phục vụ giao diện trong thư mục public/
-app.use(express.static(path.join(__dirname, "public")));
+app.get("/", (_req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
+
+app.get("/styles.css", (_req, res) => {
+  res.sendFile(path.join(__dirname, "styles.css"));
+});
+
+app.get("/app.js", (_req, res) => {
+  res.sendFile(path.join(__dirname, "app.js"));
+});
 
 app.get("/api/health", (_req, res) => {
   res.json({
