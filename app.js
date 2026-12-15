@@ -183,3 +183,11 @@ ownerForm.addEventListener("submit", async event => {
 });
 
 checkOwner();
+
+document.querySelectorAll(".suggestion").forEach(button => {
+  button.addEventListener("click", () => {
+    const prompt = button.dataset.prompt;
+    messageInput.value = prompt;
+    chatForm.requestSubmit();
+  });
+});
