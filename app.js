@@ -1,4 +1,3 @@
-
 const $ = selector => document.querySelector(selector);
 
 const chatForm = $("#chatForm");
@@ -15,16 +14,33 @@ const ownerPassword = $("#ownerPassword");
 const ownerError = $("#ownerError");
 const roleBadge = $("#roleBadge");
 
+const ownerPanel = $("#ownerPanel");
+const chatState = $("#chatState");
+const messageCount = $("#messageCount");
+const replyCount = $("#replyCount");
+const uptimeValue = $("#uptimeValue");
+const systemPromptInput = $("#systemPromptInput");
+const saveSettingsButton = $("#saveSettingsButton");
+const settingsMessage = $("#settingsMessage");
+
 let ownerAuthenticated = false;
 let messages = [];
 let sending = false;
+let dashboardTimer = null;
 
 function setOwnerStatus(authenticated) {
   ownerAuthenticated = authenticated;
-
   roleBadge.textContent = authenticated ? "OWNER" : "USER";
   roleBadge.classList.toggle("owner", authenticated);
   ownerButton.textContent = authenticated ? "OWNER LOGOUT" : "OWNER LOGIN";
+  ownerPanel.classList.toggle("hidden", !authenticated);
+
+  if (authenticated) {
+    loadDashboard();
+  } else if (dashboardTimer) {
+    clearInterval(dashboardTimer);
+    dashboardTimer = null;
+  }
 }
 
 function addMessage(role, content) {
@@ -74,9 +90,7 @@ async function sendMessage(text) {
       headers: {
         "Content-Type": "application/json"
       },
-      body: JSON.stringify({
-        messages
-      })
+      body: JSON.stringify({ messages })
     });
 
     const data = await response.json();
@@ -94,10 +108,89 @@ async function sendMessage(text) {
 
   } catch (error) {
     loading.textContent = "Lỗi: " + error.message;
+    messages.pop();
   } finally {
     sending = false;
     sendButton.disabled = false;
     messageInput.focus();
+
+    if (ownerAuthenticated) loadDashboard();
+  }
+}
+
+function formatUptime(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return `${h} giờ ${m} phút`;
+}
+
+async function loadDashboard() {
+  if (!ownerAuthenticated) return;
+
+  try {
+    const response = await fetch("/api/owner/dashboard", {
+      credentials: "same-origin"
+    });
+
+    if (response.status === 401) {
+      return setOwnerStatus(false);
+    }
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Không tải được bảng điều khiển.");
+    }
+
+    chatState.checked = data.settings.chatEnabled;
+
+    if (document.activeElement !== systemPromptInput) {
+      systemPromptInput.value = data.settings.systemPrompt;
+    }
+
+    messageCount.textContent = data.stats.totalMessages;
+    replyCount.textContent = data.stats.successfulReplies;
+    uptimeValue.textContent = formatUptime(data.stats.uptimeSeconds);
+
+  } catch (error) {
+    settingsMessage.textContent = error.message;
+  }
+
+  if (!dashboardTimer) {
+    dashboardTimer = setInterval(loadDashboard, 15000);
+  }
+}
+
+async function saveSettings() {
+  saveSettingsButton.disabled = true;
+  settingsMessage.textContent = "Đang lưu...";
+
+  try {
+    const response = await fetch("/api/owner/settings", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        chatEnabled: chatState.checked,
+        systemPrompt: systemPromptInput.value
+      })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Không thể lưu cài đặt.");
+    }
+
+    settingsMessage.textContent = "Đã lưu cài đặt.";
+    await loadDashboard();
+
+  } catch (error) {
+    settingsMessage.textContent = error.message;
+  } finally {
+    saveSettingsButton.disabled = false;
   }
 }
 
@@ -128,6 +221,7 @@ ownerButton.addEventListener("click", async () => {
       });
 
       setOwnerStatus(false);
+
     } catch {
       alert("Không thể đăng xuất. Hãy thử lại.");
     }
@@ -152,7 +246,6 @@ ownerModal.addEventListener("click", event => {
 
 ownerForm.addEventListener("submit", async event => {
   event.preventDefault();
-
   ownerError.textContent = "";
 
   try {
@@ -173,21 +266,22 @@ ownerForm.addEventListener("submit", async event => {
       throw new Error(data.error || "Đăng nhập thất bại.");
     }
 
-    setOwnerStatus(true);
     ownerModal.classList.add("hidden");
     ownerPassword.value = "";
+    setOwnerStatus(true);
 
   } catch (error) {
     ownerError.textContent = error.message;
   }
 });
 
+saveSettingsButton.addEventListener("click", saveSettings);
+
 checkOwner();
 
 document.querySelectorAll(".suggestion").forEach(button => {
   button.addEventListener("click", () => {
-    const prompt = button.dataset.prompt;
-    messageInput.value = prompt;
+    messageInput.value = button.dataset.prompt;
     chatForm.requestSubmit();
   });
 });
