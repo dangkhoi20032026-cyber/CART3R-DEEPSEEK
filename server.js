@@ -109,11 +109,17 @@ app.post("/api/chat", async (req, res) => {
   }
 });
 
-app.use(express.static(path.join(__dirname, "public"), {
-  extensions: ["html"],
-  maxAge: "1h"
-}));
+app.get("/", (_req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
 
+app.get("/styles.css", (_req, res) => {
+  res.sendFile(path.join(__dirname, "styles.css"));
+});
+
+app.get("/app.js", (_req, res) => {
+  res.sendFile(path.join(__dirname, "app.js"));
+});
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`CART3R AI is running at http://localhost:${PORT}`);
   if (!API_KEY) console.warn("Missing DEEPSEEK_API_KEY. Add it to .env before chatting.");
