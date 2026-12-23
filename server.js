@@ -12,8 +12,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const API_KEY = process.env.GROQ_API_KEY;
 const OWNER_TOKEN = process.env.OWNER_TOKEN;
+
 const MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
+const VISION_MODEL = process.env.GROQ_VISION_MODEL || "qwen/qwen3.8-27b";
+const AUDIO_MODEL = process.env.GROQ_AUDIO_MODEL || "whisper-large-v3-turbo";
+
 const API_URL = "https://api.groq.com/openai/v1/chat/completions";
+const AUDIO_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 
 const FALLBACK_MODELS = (process.env.GROQ_FALLBACK_MODELS || "")
   .split(",")
@@ -37,11 +42,19 @@ STYLE:
 - Thân thiện, rõ ràng, dễ hiểu.
 - Trả lời đúng trọng tâm.
 - Giải thích từng bước khi cần.
-- Không dùng thuật ngữ phức tạp nếu không cần thiết.
 - Không bịa thông tin hoặc kết quả.
 
+IMAGE:
+- Khi nhận được ảnh bài tập, hãy đọc kỹ nội dung trong ảnh.
+- Chép lại đề bài trước khi giải nếu cần.
+- Nếu ảnh mờ hoặc thiếu dữ liệu, nói rõ phần không đọc được.
+- Giải từng bước, không tự ý bỏ qua phép biến đổi.
+- Với ảnh toán học, phải kiểm tra lại kết quả.
+
+VOICE:
+- Nếu người dùng hỏi bằng lời nói đã được chuyển thành văn bản, hãy trả lời tự nhiên như hội thoại.
+
 MATH DISPLAY:
-- Hiển thị công thức toán bằng LaTeX chuẩn.
 - Công thức nội dòng dùng \\( ... \\).
 - Công thức riêng một dòng dùng \\[ ... \\].
 - Phân số dùng \\frac{tử}{mẫu}.
@@ -49,9 +62,9 @@ MATH DISPLAY:
 - Số mũ dùng x^{2}, x^{n}.
 - Không viết phân số bằng dạng (a)/(b).
 - Không tự chuyển công thức thành văn bản ASCII.
-- Không đặt toàn bộ bài giải vào một khối code.
+- Không đặt bài giải vào khối code.
 - Giải thích từng bước bằng tiếng Việt.
-- Kết luận rõ ràng và kiểm tra kết quả.
+- Kết luận và kiểm tra kết quả.
 
 CODING:
 - Khi người dùng yêu cầu full code, cung cấp code đầy đủ.
@@ -75,13 +88,19 @@ OWNER STYLE:
 - Be precise, direct and professional.
 - Do not invent test results or claim deployment without confirmation.
 
+IMAGE:
+- Analyze uploaded images carefully.
+- Read code, diagrams, screenshots and documents when possible.
+- For math exercises, transcribe the problem and solve step by step.
+- State uncertainty when an image is blurry or incomplete.
+
 MATH DISPLAY:
 - Use standard LaTeX mathematics.
-- Inline formulas must use \\( ... \\).
-- Display formulas must use \\[ ... \\].
-- Fractions must use \\frac{numerator}{denominator}.
-- Square roots must use \\sqrt{expression}.
-- Powers must use x^{2}, x^{n}.
+- Inline formulas use \\( ... \\).
+- Display formulas use \\[ ... \\].
+- Fractions use \\frac{numerator}{denominator}.
+- Square roots use \\sqrt{expression}.
+- Powers use x^{2}, x^{n}.
 - Never convert fractions to ASCII forms such as (a)/(b).
 - Never expose raw LaTeX commands without math delimiters.
 - Keep explanations outside code blocks.
@@ -92,17 +111,17 @@ SECURITY:
 `.trim();
 
 const MATH_OUTPUT_RULES = `
-QUY ĐỊNH TOÁN HỌC CHO CẢ HAI CHẾ ĐỘ:
+QUY ĐỊNH TOÁN HỌC:
 1. Công thức nội dòng bắt buộc dùng \\( ... \\).
-2. Công thức cần nhấn mạnh dùng \\[ ... \\].
+2. Công thức riêng một dòng dùng \\[ ... \\].
 3. Phân số dùng \\frac{a}{b}.
 4. Căn dùng \\sqrt{a}.
 5. Số mũ dùng x^{2}.
 6. Không viết công thức bằng dạng ASCII như (53)/(14).
-7. Không để mã LaTeX nằm ngoài dấu phân cách công thức.
-8. Không đưa công thức toán vào khối code trừ khi người dùng yêu cầu code.
-9. Mỗi bước giải thích phải rõ ràng.
-10. Kết luận phải dễ nhận biết.
+7. Không để lệnh LaTeX nằm ngoài dấu phân cách công thức.
+8. Không đưa công thức vào khối code trừ khi người dùng yêu cầu code.
+9. Kiểm tra lại phép tính trước khi kết luận.
+10. Viết lời giải rõ ràng, không bỏ qua bước quan trọng.
 `.trim();
 
 const adminSettings = {
@@ -126,7 +145,8 @@ app.use(helmet({
       scriptSrc: ["'self'", "https://cdn.jsdelivr.net"],
       styleSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"],
       fontSrc: ["'self'", "https://cdn.jsdelivr.net", "data:"],
-      imgSrc: ["'self'", "data:", "https:"],
+      imgSrc: ["'self'", "data:", "blob:", "https:"],
+      mediaSrc: ["'self'", "blob:"],
       connectSrc: ["'self'"],
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"]
@@ -134,7 +154,8 @@ app.use(helmet({
   }
 }));
 
-app.use(express.json({ limit: "32kb" }));
+// JSON lớn hơn bình thường để nhận ảnh/âm thanh đã mã hóa Base64.
+app.use(express.json({ limit: "32mb" }));
 
 app.use("/api/", rateLimit({
   windowMs: 60 * 1000,
@@ -151,6 +172,14 @@ const chatLimiter = rateLimit({
   message: { error: "Bạn gửi quá nhiều tin nhắn. Hãy thử lại sau." }
 });
 
+const audioLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Bạn ghi âm quá nhiều lần. Hãy thử lại sau." }
+});
+
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
@@ -160,6 +189,7 @@ const loginLimiter = rateLimit({
 });
 
 /* OWNER SESSION */
+
 function getSessionId(req) {
   const cookie = req.headers.cookie || "";
   const match = cookie.match(
@@ -202,9 +232,7 @@ function requireOwner(req, res, next) {
 }
 
 function comparePassword(password) {
-  if (!OWNER_TOKEN || typeof password !== "string") {
-    return false;
-  }
+  if (!OWNER_TOKEN || typeof password !== "string") return false;
 
   const a = Buffer.from(OWNER_TOKEN);
   const b = Buffer.from(password);
@@ -233,6 +261,7 @@ function clearCookie(res) {
 }
 
 /* STATIC FILES */
+
 app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
@@ -246,16 +275,22 @@ app.get("/app.js", (req, res) => {
 });
 
 /* HEALTH */
+
 app.get("/api/health", (req, res) => {
   res.json({
     ok: true,
     configured: Boolean(API_KEY),
+    visionConfigured: Boolean(API_KEY),
+    audioConfigured: Boolean(API_KEY),
     service: "CART3R",
-    model: MODEL
+    textModel: MODEL,
+    visionModel: VISION_MODEL,
+    audioModel: AUDIO_MODEL
   });
 });
 
 /* OWNER LOGIN */
+
 app.post("/api/owner/login", loginLimiter, (req, res) => {
   cleanSessions();
 
@@ -287,6 +322,7 @@ app.post("/api/owner/login", loginLimiter, (req, res) => {
 });
 
 /* OWNER STATUS */
+
 app.get("/api/owner/status", (req, res) => {
   cleanSessions();
 
@@ -304,9 +340,9 @@ app.get("/api/owner/status", (req, res) => {
 });
 
 /* OWNER LOGOUT */
+
 app.post("/api/owner/logout", (req, res) => {
   const id = getSessionId(req);
-
   if (id) sessions.delete(id);
 
   clearCookie(res);
@@ -319,6 +355,7 @@ app.post("/api/owner/logout", (req, res) => {
 });
 
 /* OWNER DASHBOARD */
+
 app.get("/api/owner/dashboard", requireOwner, (req, res) => {
   res.json({
     ok: true,
@@ -334,6 +371,7 @@ app.get("/api/owner/dashboard", requireOwner, (req, res) => {
 });
 
 /* OWNER SETTINGS */
+
 app.post("/api/owner/settings", requireOwner, (req, res) => {
   const { chatEnabled, systemPrompt } = req.body || {};
 
@@ -363,6 +401,7 @@ app.post("/api/owner/settings", requireOwner, (req, res) => {
 });
 
 /* AI HELPERS */
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function isModelError(status, message) {
@@ -370,6 +409,35 @@ function isModelError(status, message) {
     /model|does not exist|not found|no access|decommission/i.test(
       message || ""
     );
+}
+
+function parseDataUrl(dataUrl, allowedTypes, maxBytes) {
+  if (typeof dataUrl !== "string") {
+    throw new Error("Tệp gửi lên không hợp lệ.");
+  }
+
+  const match = dataUrl.match(
+    /^data:([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/
+  );
+
+  if (!match) {
+    throw new Error("Định dạng tệp không hợp lệ.");
+  }
+
+  const mimeType = match[1].toLowerCase();
+  const base64 = match[2];
+
+  if (!allowedTypes.includes(mimeType)) {
+    throw new Error("Định dạng tệp không được hỗ trợ.");
+  }
+
+  const buffer = Buffer.from(base64, "base64");
+
+  if (!buffer.length || buffer.length > maxBytes) {
+    throw new Error("Tệp quá lớn hoặc rỗng.");
+  }
+
+  return { mimeType, buffer };
 }
 
 async function requestModel(model, conversation, systemPrompt) {
@@ -390,7 +458,7 @@ async function requestModel(model, conversation, systemPrompt) {
             ...conversation
           ],
           temperature: 0.7,
-          max_tokens: 2048
+          max_tokens: 3000
         }),
         signal: AbortSignal.timeout(90000)
       });
@@ -447,10 +515,12 @@ async function requestModel(model, conversation, systemPrompt) {
       continue;
     }
 
+    console.error("Groq API error:", response.status, message.slice(0, 500));
+
     return {
       ok: false,
       status: response.status >= 500 ? 502 : response.status,
-      message: message || "AI gặp lỗi.",
+      message: "AI gặp lỗi khi xử lý yêu cầu.",
       modelError: false
     };
   }
@@ -463,7 +533,108 @@ async function requestModel(model, conversation, systemPrompt) {
   };
 }
 
+/* SPEECH TO TEXT */
+
+app.post("/api/transcribe", audioLimiter, async (req, res) => {
+  try {
+    if (!API_KEY) {
+      return res.status(500).json({
+        error: "Máy chủ chưa cấu hình GROQ_API_KEY."
+      });
+    }
+
+    const { mimeType, buffer } = parseDataUrl(
+      req.body?.audio,
+      [
+        "audio/webm",
+        "audio/ogg",
+        "audio/mp4",
+        "audio/mpeg",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/mp3",
+        "video/webm"
+      ],
+      20 * 1024 * 1024
+    );
+
+    const extensionMap = {
+      "audio/webm": "webm",
+      "video/webm": "webm",
+      "audio/ogg": "ogg",
+      "audio/mp4": "mp4",
+      "audio/mpeg": "mp3",
+      "audio/mp3": "mp3",
+      "audio/wav": "wav",
+      "audio/x-wav": "wav"
+    };
+
+    const extension = extensionMap[mimeType] || "webm";
+
+    const form = new FormData();
+
+    form.append(
+      "file",
+      new Blob([buffer], { type: mimeType }),
+      `cart3r-recording.${extension}`
+    );
+
+    form.append("model", AUDIO_MODEL);
+    form.append("language", "vi");
+    form.append("response_format", "json");
+    form.append("temperature", "0");
+
+    const response = await fetch(AUDIO_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${API_KEY}`
+      },
+      body: form,
+      signal: AbortSignal.timeout(90000)
+    });
+
+    const raw = await response.text();
+    let result = {};
+
+    try {
+      result = JSON.parse(raw);
+    } catch {}
+
+    if (!response.ok) {
+      console.error("Groq transcription error:", response.status, raw.slice(0, 500));
+
+      return res.status(response.status === 429 ? 429 : 502).json({
+        error: response.status === 429
+          ? "Dịch vụ nhận dạng giọng nói đang bận. Hãy thử lại."
+          : "Không thể nhận dạng âm thanh. Hãy thử ghi âm lại."
+      });
+    }
+
+    const text = result.text?.trim();
+
+    if (!text) {
+      return res.status(422).json({
+        error: "Không nghe rõ nội dung. Hãy thử nói gần micro hơn."
+      });
+    }
+
+    res.json({
+      ok: true,
+      text,
+      model: AUDIO_MODEL
+    });
+
+  } catch (error) {
+    console.error("Transcription error:", error);
+
+    res.status(400).json({
+      error: error.message || "Không xử lý được âm thanh."
+    });
+  }
+});
+
 /* CHAT */
+
 app.post("/api/chat", chatLimiter, async (req, res) => {
   const owner = verifyOwner(req);
 
@@ -483,6 +654,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     }
 
     const conversation = req.body?.messages;
+    const imageData = req.body?.image || null;
 
     if (
       !Array.isArray(conversation) ||
@@ -517,8 +689,23 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       });
     }
 
-    // OWNER được xác định bằng phiên cookie phía server.
-    // Không tin role do trình duyệt gửi lên.
+    let image = null;
+
+    if (imageData) {
+      try {
+        image = parseDataUrl(
+          imageData,
+          ["image/jpeg", "image/png", "image/webp"],
+          10 * 1024 * 1024
+        );
+      } catch (error) {
+        return res.status(400).json({
+          error: error.message
+        });
+      }
+    }
+
+    // Chỉ lấy quyền OWNER từ cookie phiên phía máy chủ.
     const selectedPrompt = owner
       ? adminSettings.systemPrompt
       : USER_SYSTEM_PROMPT;
@@ -526,15 +713,60 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     const activeSystemPrompt =
       selectedPrompt + "\n\n" + MATH_OUTPUT_RULES;
 
+    // Tạo bản sao để không sửa dữ liệu gốc của request.
+    const modelConversation = conversation.map(message => ({
+      role: message.role,
+      content: message.content
+    }));
+
+    // Nếu có ảnh, đính kèm ảnh vào tin nhắn user cuối cùng.
+    if (image) {
+      let lastUserIndex = -1;
+
+      for (let i = modelConversation.length - 1; i >= 0; i--) {
+        if (modelConversation[i].role === "user") {
+          lastUserIndex = i;
+          break;
+        }
+      }
+
+      if (lastUserIndex === -1) {
+        return res.status(400).json({
+          error: "Không tìm thấy câu hỏi đi kèm ảnh."
+        });
+      }
+
+      const lastUserText = modelConversation[lastUserIndex].content;
+
+      modelConversation[lastUserIndex] = {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: lastUserText
+          },
+          {
+            type: "image_url",
+            image_url: {
+              url: `data:${image.mimeType};base64,${image.buffer.toString("base64")}`
+            }
+          }
+        ]
+      };
+    }
+
     stats.totalMessages++;
 
-    const models = [...new Set([MODEL, ...FALLBACK_MODELS])];
+    const modelList = image
+      ? [VISION_MODEL]
+      : [...new Set([MODEL, ...FALLBACK_MODELS])];
+
     let result;
 
-    for (const model of models) {
+    for (const model of modelList) {
       result = await requestModel(
         model,
-        conversation,
+        modelConversation,
         activeSystemPrompt
       );
 
@@ -553,13 +785,15 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       stats.failedReplies++;
 
       return res.status(502).json({
-        error: "Không có model AI khả dụng."
+        error: image
+          ? "Model đọc ảnh chưa khả dụng. Kiểm tra GROQ_VISION_MODEL."
+          : "Không có model AI khả dụng."
       });
     }
 
     const reply = result.data.choices?.[0]?.message?.content;
 
-    if (!reply) {
+    if (!reply || typeof reply !== "string") {
       stats.failedReplies++;
 
       return res.status(502).json({
@@ -574,7 +808,8 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       model: result.model,
       role: owner ? "OWNER" : "USER",
       ownerMode: owner,
-      usedFallback: result.model !== MODEL,
+      usedVision: Boolean(image),
+      usedFallback: !image && result.model !== MODEL,
       usage: result.data.usage || null
     });
 
@@ -589,6 +824,10 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
 });
 
 /* START */
+
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`CART3R running on port ${PORT}`);
+  console.log(`Text model: ${MODEL}`);
+  console.log(`Vision model: ${VISION_MODEL}`);
+  console.log(`Audio model: ${AUDIO_MODEL}`);
 });
