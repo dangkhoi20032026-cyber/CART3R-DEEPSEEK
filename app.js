@@ -28,66 +28,168 @@ let messages = [];
 let sending = false;
 let dashboardTimer = null;
 
-/* FORMAT CÔNG THỨC */
-function formatAssistantText(value) {
-  let text = String(value ?? "");
+/* ĐỌC NHÓM NGOẶC LATEX */
+function readLatexGroup(source, startIndex) {
+  if (source[startIndex] !== "{") return null;
 
+  let depth = 0;
+
+  for (let i = startIndex; i < source.length; i++) {
+    if (source[i] === "{") depth++;
+
+    if (source[i] === "}") {
+      depth--;
+
+      if (depth === 0) {
+        return {
+          value: source.slice(startIndex + 1, i),
+          end: i + 1
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+/* CHUYỂN LATEX THÀNH KÝ HIỆU DỄ ĐỌC */
+function convertLatex(source) {
+  let text = String(source ?? "");
+
+  // Loại bỏ dấu bao công thức.
   text = text
-    .replace(/\\\[((?:.|\n)*?)\\\]/g, "$1")
-    .replace(/\\\(((?:.|\n)*?)\\\)/g, "$1")
+    .replace(/\\\[([\s\S]*?)\\\]/g, "$1")
+    .replace(/\\\(([\s\S]*?)\\\)/g, "$1")
     .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
     .replace(/\$([^\n$]+)\$/g, "$1");
 
-  text = text.replace(
-    /\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,
-    "($1)/($2)"
-  );
+  let output = "";
 
-  text = text.replace(
-    /\\sqrt\s*\{([^{}]*)\}/g,
-    "√($1)"
-  );
+  for (let i = 0; i < text.length;) {
+    if (text[i] !== "\\") {
+      output += text[i++];
+      continue;
+    }
 
-  text = text.replace(
-    /\\text\s*\{([^{}]*)\}/g,
-    "$1"
-  );
+    const match = text.slice(i).match(/^\\([a-zA-Z]+|.)/);
 
-  text = text.replace(
-    /\\(?:mathrm|mathbf|mathit)\s*\{([^{}]*)\}/g,
-    "$1"
-  );
+    if (!match) {
+      output += text[i++];
+      continue;
+    }
 
-  const symbols = [
-    [/\\times\b/g, "×"],
-    [/\\div\b/g, "÷"],
-    [/\\cdot\b/g, "·"],
-    [/\\pm\b/g, "±"],
-    [/\\leq\b|\\le\b/g, "≤"],
-    [/\\geq\b|\\ge\b/g, "≥"],
-    [/\\neq\b/g, "≠"],
-    [/\\approx\b/g, "≈"],
-    [/\\pi\b/g, "π"],
-    [/\\infty\b/g, "∞"],
-    [/\\rightarrow\b/g, "→"],
-    [/\\left\b|\\right\b/g, ""]
-  ];
+    const command = match[1];
+    let cursor = i + match[0].length;
 
-  for (const [pattern, replacement] of symbols) {
-    text = text.replace(pattern, replacement);
+    while (text[cursor] === " ") cursor++;
+
+    // Phân số: \frac{a}{b}
+    if (["frac", "dfrac", "tfrac"].includes(command)) {
+      const top = readLatexGroup(text, cursor);
+      const bottom = top && readLatexGroup(text, top.end);
+
+      if (top && bottom) {
+        output += "(" + convertLatex(top.value) +
+          ")/(" + convertLatex(bottom.value) + ")";
+
+        i = bottom.end;
+        continue;
+      }
+    }
+
+    // Căn bậc hai và các nhóm định dạng.
+    if ([
+      "sqrt",
+      "boxed",
+      "text",
+      "mathrm",
+      "mathbf",
+      "mathit",
+      "operatorname"
+    ].includes(command)) {
+      const group = readLatexGroup(text, cursor);
+
+      if (group) {
+        const inner = convertLatex(group.value);
+
+        output += command === "sqrt"
+          ? "√(" + inner + ")"
+          : inner;
+
+        i = group.end;
+        continue;
+      }
+    }
+
+    // Chuyển các ký hiệu toán học.
+    const symbols = {
+      times: "×",
+      cdot: "·",
+      div: "÷",
+      pm: "±",
+      le: "≤",
+      leq: "≤",
+      ge: "≥",
+      geq: "≥",
+      neq: "≠",
+      approx: "≈",
+      pi: "π",
+      infty: "∞",
+      rightarrow: "→",
+      Rightarrow: "⇒",
+      Longrightarrow: "⇒",
+      leftarrow: "←",
+      Leftarrow: "⇐",
+      sum: "Σ",
+      int: "∫",
+      cdots: "…",
+      ldots: "…",
+      quad: " ",
+      qquad: " ",
+      ",": " ",
+      ";": " ",
+      ":": " "
+    };
+
+    if (Object.prototype.hasOwnProperty.call(symbols, command)) {
+      output += symbols[command];
+      i = cursor;
+      continue;
+    }
+
+    // Bỏ các lệnh định vị không cần thiết.
+    if (["left", "right", "displaystyle"].includes(command)) {
+      i = cursor;
+      continue;
+    }
+
+    // Lệnh xuống dòng.
+    if (command === "\\") {
+      output += "\n";
+      i = cursor;
+      continue;
+    }
+
+    // Lệnh chưa hỗ trợ: bỏ dấu gạch chéo.
+    output += command;
+    i = cursor;
   }
 
-  text = text.replace(
-    /\\(?:quad|qquad|,|;|!|:)/g,
-    " "
-  );
+  let result = output.replace(/\\([{}])/g, "$1");
 
-  text = text.replace(/\\([{}])/g, "$1");
-
-  return text
+  result = result
+    .replace(/\^\{([^{}]+)\}/g, "^($1)")
+    .replace(/_\{([^{}]+)\}/g, "_($1)")
+    .replace(/\*\*(.*?)\*\*/gs, "$1")
+    .replace(/__(.*?)__/gs, "$1")
     .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+    .replace(/\n{3,}/g, "\n\n");
+
+  return result.trim();
+}
+
+function formatAssistantText(value) {
+  return convertLatex(value);
 }
 
 /* ROLE MANAGEMENT */
@@ -359,7 +461,6 @@ ownerButton.addEventListener("click", async () => {
 
       setOwnerStatus(false);
 
-      // Không giữ lịch sử chat OWNER khi chuyển sang USER.
       messages = [];
       chatMessages.replaceChildren();
       welcome.classList.remove("hidden");
@@ -376,6 +477,7 @@ ownerButton.addEventListener("click", async () => {
   ownerModal.classList.remove("hidden");
 });
 
+/* CLOSE MODAL */
 closeModal.addEventListener("click", () => {
   ownerModal.classList.add("hidden");
 });
@@ -415,7 +517,6 @@ ownerForm.addEventListener("submit", async event => {
     ownerModal.classList.add("hidden");
     ownerPassword.value = "";
 
-    // Xóa lịch sử USER để không trộn hai phiên.
     messages = [];
     chatMessages.replaceChildren();
     welcome.classList.remove("hidden");
