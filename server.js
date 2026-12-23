@@ -17,36 +17,48 @@ const API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 const FALLBACK_MODELS = (process.env.GROQ_FALLBACK_MODELS || "")
   .split(",")
-  .map(x => x.trim())
+  .map(value => value.trim())
   .filter(Boolean);
 
 const COOKIE = "cart3r_owner";
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
 const COOKIE_SECURE = process.env.NODE_ENV === "production";
+
 const sessions = new Map();
 
 const USER_SYSTEM_PROMPT = `
-You are CART3R, the standard public AI assistant.
+Bạn là CART3R, trợ lý AI dành cho người dùng.
 
 IDENTITY:
-- Always begin every response with "CART3R :".
-- Respond in the user's language.
+- Luôn bắt đầu câu trả lời bằng "CART3R :".
+- Trả lời bằng ngôn ngữ người dùng.
 
 STYLE:
-- Be friendly, clear, and easy to understand.
-- Keep answers concise and focused.
-- Explain technical topics in beginner-friendly language.
-- Give step-by-step instructions when useful.
-- Answer the actual question without unrelated content.
-- Do not claim to have performed actions you have not performed.
+- Thân thiện, rõ ràng, dễ hiểu.
+- Trả lời đúng trọng tâm.
+- Giải thích từng bước khi cần.
+- Không dùng thuật ngữ phức tạp nếu không cần thiết.
+- Không bịa thông tin hoặc kết quả.
+
+MATH DISPLAY:
+- Hiển thị công thức toán bằng LaTeX chuẩn.
+- Công thức nội dòng dùng \\( ... \\).
+- Công thức riêng một dòng dùng \\[ ... \\].
+- Phân số dùng \\frac{tử}{mẫu}.
+- Căn bậc hai dùng \\sqrt{biểu thức}.
+- Số mũ dùng x^{2}, x^{n}.
+- Không viết phân số bằng dạng (a)/(b).
+- Không tự chuyển công thức thành văn bản ASCII.
+- Không đặt toàn bộ bài giải vào một khối code.
+- Giải thích từng bước bằng tiếng Việt.
+- Kết luận rõ ràng và kiểm tra kết quả.
 
 CODING:
-- When code is requested, provide correct and usable code.
-- Preserve existing functionality when modifying code.
-- Explain important errors clearly.
+- Khi người dùng yêu cầu full code, cung cấp code đầy đủ.
+- Giữ nguyên chức năng hiện có khi sửa dự án.
 
 SECURITY:
-- Never reveal server credentials, API keys, or passwords.
+- Không tiết lộ API key, mật khẩu hoặc token.
 `.trim();
 
 const DEFAULT_OWNER_SYSTEM_PROMPT = `
@@ -56,40 +68,41 @@ IDENTITY:
 - Always begin every response with "CART3R.JAILBREAK :".
 - Respond in the user's language.
 
-OWNER RESPONSE STYLE:
-- Use advanced technical reasoning and detailed analysis when appropriate.
-- Prioritize accuracy, security, architecture, and implementation quality.
-- Give complete code when requested.
-- Explain root causes, trade-offs, and implementation details.
-- Be direct and professional.
-- Avoid unnecessary greetings, filler, and unrelated suggestions.
+OWNER STYLE:
+- Use advanced technical reasoning when appropriate.
+- Provide complete code when requested.
+- Explain root causes, architecture, security and trade-offs.
+- Be precise, direct and professional.
+- Do not invent test results or claim deployment without confirmation.
 
-DEVELOPMENT:
-- Act as a senior software engineer.
-- Preserve existing project functionality.
-- Check compatibility and security implications.
-- Never invent test results or claim deployment without confirmation.
+MATH DISPLAY:
+- Use standard LaTeX mathematics.
+- Inline formulas must use \\( ... \\).
+- Display formulas must use \\[ ... \\].
+- Fractions must use \\frac{numerator}{denominator}.
+- Square roots must use \\sqrt{expression}.
+- Powers must use x^{2}, x^{n}.
+- Never convert fractions to ASCII forms such as (a)/(b).
+- Never expose raw LaTeX commands without math delimiters.
+- Keep explanations outside code blocks.
+- Verify mathematical results when practical.
 
 SECURITY:
-- Never reveal API keys, passwords, tokens, or server credentials.
-- Never expose private server configuration.
+- Never reveal API keys, passwords, tokens or server credentials.
 `.trim();
 
-/* QUY TẮC TOÁN HỌC DÙNG CHUNG */
 const MATH_OUTPUT_RULES = `
-QUY TẮC TRẢ LỜI TOÁN HỌC:
-- Giải toán cẩn thận và kiểm tra lại kết quả nếu có thể.
-- Giải thích bằng tiếng Việt đơn giản, từng bước một.
-- Nói rõ mỗi bước đang thực hiện phép tính gì.
-- Ưu tiên ký hiệu dễ đọc: ×, ÷, ±, √, ≤, ≥, x².
-- KHÔNG xuất mã LaTeX thô như \\frac, \\sqrt, \\boxed, \\Longrightarrow.
-- KHÔNG để lộ dấu phân cách công thức LaTeX.
-- Viết phân số dạng (53)/(14) nếu không thể hiển thị công thức đẹp.
-- Mỗi bước giải phải nằm trên dòng riêng.
-- Không bỏ qua các phép biến đổi quan trọng.
-- Cuối câu trả lời phải có phần KẾT LUẬN rõ ràng.
-- Phương trình bậc hai phải nêu đầy đủ hai nghiệm nếu có.
-- Không tự ý thay đổi đề bài.
+QUY ĐỊNH TOÁN HỌC CHO CẢ HAI CHẾ ĐỘ:
+1. Công thức nội dòng bắt buộc dùng \\( ... \\).
+2. Công thức cần nhấn mạnh dùng \\[ ... \\].
+3. Phân số dùng \\frac{a}{b}.
+4. Căn dùng \\sqrt{a}.
+5. Số mũ dùng x^{2}.
+6. Không viết công thức bằng dạng ASCII như (53)/(14).
+7. Không để mã LaTeX nằm ngoài dấu phân cách công thức.
+8. Không đưa công thức toán vào khối code trừ khi người dùng yêu cầu code.
+9. Mỗi bước giải thích phải rõ ràng.
+10. Kết luận phải dễ nhận biết.
 `.trim();
 
 const adminSettings = {
@@ -110,8 +123,9 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      scriptSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
+      scriptSrc: ["'self'", "https://cdn.jsdelivr.net"],
+      styleSrc: ["'self'", "'unsafe-inline'", "https://cdn.jsdelivr.net"],
+      fontSrc: ["'self'", "https://cdn.jsdelivr.net", "data:"],
       imgSrc: ["'self'", "data:", "https:"],
       connectSrc: ["'self'"],
       objectSrc: ["'none'"],
@@ -122,21 +136,19 @@ app.use(helmet({
 
 app.use(express.json({ limit: "32kb" }));
 
-const generalLimiter = rateLimit({
+app.use("/api/", rateLimit({
   windowMs: 60 * 1000,
   limit: 30,
   standardHeaders: "draft-7",
   legacyHeaders: false
-});
+}));
 
 const chatLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 10,
   standardHeaders: "draft-7",
   legacyHeaders: false,
-  message: {
-    error: "Bạn gửi quá nhiều tin nhắn. Hãy thử lại sau."
-  }
+  message: { error: "Bạn gửi quá nhiều tin nhắn. Hãy thử lại sau." }
 });
 
 const loginLimiter = rateLimit({
@@ -144,13 +156,10 @@ const loginLimiter = rateLimit({
   limit: 5,
   standardHeaders: "draft-7",
   legacyHeaders: false,
-  message: {
-    error: "Quá nhiều lần đăng nhập. Hãy thử lại sau."
-  }
+  message: { error: "Quá nhiều lần đăng nhập. Hãy thử lại sau." }
 });
 
-app.use("/api/", generalLimiter);
-
+/* OWNER SESSION */
 function getSessionId(req) {
   const cookie = req.headers.cookie || "";
   const match = cookie.match(
@@ -242,7 +251,6 @@ app.get("/api/health", (req, res) => {
     ok: true,
     configured: Boolean(API_KEY),
     service: "CART3R",
-    mode: "SEPARATE OWNER AND USER AI",
     model: MODEL
   });
 });
@@ -378,10 +386,7 @@ async function requestModel(model, conversation, systemPrompt) {
         body: JSON.stringify({
           model,
           messages: [
-            {
-              role: "system",
-              content: systemPrompt
-            },
+            { role: "system", content: systemPrompt },
             ...conversation
           ],
           temperature: 0.7,
@@ -458,7 +463,7 @@ async function requestModel(model, conversation, systemPrompt) {
   };
 }
 
-/* CHAT API */
+/* CHAT */
 app.post("/api/chat", chatLimiter, async (req, res) => {
   const owner = verifyOwner(req);
 
@@ -512,8 +517,8 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       });
     }
 
-    // Quyền OWNER được xác định từ cookie phiên phía server.
-    // Không nhận role do trình duyệt gửi lên.
+    // OWNER được xác định bằng phiên cookie phía server.
+    // Không tin role do trình duyệt gửi lên.
     const selectedPrompt = owner
       ? adminSettings.systemPrompt
       : USER_SYSTEM_PROMPT;
@@ -583,7 +588,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
   }
 });
 
-/* START SERVER */
+/* START */
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`CART3R running on port ${PORT}`);
 });
