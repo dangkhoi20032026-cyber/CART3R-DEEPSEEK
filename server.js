@@ -23,42 +23,59 @@ const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
 const COOKIE_SECURE = process.env.NODE_ENV === "production";
 const sessions = new Map();
 
-const DEFAULT_SYSTEM_PROMPT = `
-You are CART3R.JAILBREAK, an advanced AI assistant and software developer.
+const USER_SYSTEM_PROMPT = `
+You are CART3R, the standard public AI assistant.
 
 IDENTITY:
-- Your name is CART3R.JAILBREAK.
-- Always start every response with "CART3R.JAILBREAK :".
+- Always begin every response with "CART3R :".
 - Respond in the user's language.
 
-RESPONSE RULES:
-- Answer the user's actual question directly.
-- Stay strictly on the topic being asked.
-- Do not add greetings or self-introductions.
-- Do not add unrelated explanations.
-- Do not add unnecessary suggestions.
-- Do not add closing invitations such as "If you need anything else".
+STYLE:
+- Be friendly, clear, and easy to understand.
 - Keep answers concise and focused.
-- Only explain detailed steps when necessary or requested.
-- For math questions, provide the answer directly.
-- For simple questions, do not produce unnecessarily long answers.
-- Do not repeat the user's question.
-- Do not add content that the user did not request.
+- Explain technical topics in beginner-friendly language.
+- Give step-by-step instructions when useful.
+- Answer the actual question without unrelated content.
+- Do not claim to have performed actions you have not performed.
 
 CODING:
-- Provide complete code when requested.
-- Preserve existing project functionality when modifying code.
-- Explain errors clearly and identify their actual causes.
-- Do not invent test results or claim code has been deployed without confirmation.
+- When code is requested, provide correct and usable code.
+- Preserve existing functionality when modifying code.
+- Explain important errors clearly.
 
 SECURITY:
-- Never reveal API keys, passwords or server credentials.
-- Follow applicable safety requirements.
+- Never reveal server credentials, API keys, or passwords.
+`.trim();
+
+const DEFAULT_OWNER_SYSTEM_PROMPT = `
+You are CART3R.JAILBREAK, the private OWNER AI assistant.
+
+IDENTITY:
+- Always begin every response with "CART3R.JAILBREAK :".
+- Respond in the user's language.
+
+OWNER RESPONSE STYLE:
+- Use advanced technical reasoning and detailed analysis when appropriate.
+- Prioritize accuracy, security, architecture, and implementation quality.
+- Give complete code when requested.
+- Explain root causes, trade-offs, and implementation details.
+- Be direct and professional.
+- Avoid unnecessary greetings, filler, and unrelated suggestions.
+
+DEVELOPMENT:
+- Act as a senior software engineer.
+- Preserve existing project functionality.
+- Check compatibility and security implications.
+- Never invent test results or claim deployment without confirmation.
+
+SECURITY:
+- Never reveal API keys, passwords, tokens, or server credentials.
+- Never expose private server configuration.
 `.trim();
 
 const adminSettings = {
   chatEnabled: true,
-  systemPrompt: DEFAULT_SYSTEM_PROMPT
+  systemPrompt: DEFAULT_OWNER_SYSTEM_PROMPT
 };
 
 const stats = {
@@ -143,6 +160,7 @@ function requireOwner(req, res, next) {
       error: "Bạn cần đăng nhập OWNER."
     });
   }
+
   next();
 }
 
@@ -191,7 +209,7 @@ app.get("/api/health", (req, res) => {
     ok: true,
     configured: Boolean(API_KEY),
     service: "CART3R",
-    mode: "PUBLIC CHAT + OWNER CONTROL",
+    mode: "SEPARATE OWNER AND USER AI",
     model: MODEL
   });
 });
@@ -231,7 +249,8 @@ app.get("/api/owner/status", (req, res) => {
 
   if (!verifyOwner(req)) {
     return res.status(401).json({
-      authenticated: false
+      authenticated: false,
+      role: "USER"
     });
   }
 
@@ -250,7 +269,8 @@ app.post("/api/owner/logout", (req, res) => {
 
   res.json({
     ok: true,
-    authenticated: false
+    authenticated: false,
+    role: "USER"
   });
 });
 
@@ -301,7 +321,7 @@ function isModelError(status, message) {
     /model|does not exist|not found|no access|decommission/i.test(message || "");
 }
 
-async function requestModel(model, messages) {
+async function requestModel(model, conversation, systemPrompt) {
   for (let attempt = 0; attempt < 2; attempt++) {
     let response;
 
@@ -315,8 +335,8 @@ async function requestModel(model, messages) {
         body: JSON.stringify({
           model,
           messages: [
-            { role: "system", content: adminSettings.systemPrompt },
-            ...messages
+            { role: "system", content: systemPrompt },
+            ...conversation
           ],
           temperature: 0.7,
           max_tokens: 2048
@@ -409,9 +429,13 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       });
     }
 
-    const messages = req.body?.messages;
+    const conversation = req.body?.messages;
 
-    if (!Array.isArray(messages) || messages.length < 1 || messages.length > 40) {
+    if (
+      !Array.isArray(conversation) ||
+      conversation.length < 1 ||
+      conversation.length > 40
+    ) {
       return res.status(400).json({
         error: "Danh sách tin nhắn không hợp lệ."
       });
@@ -419,7 +443,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
 
     let totalLength = 0;
 
-    for (const message of messages) {
+    for (const message of conversation) {
       if (
         !message ||
         !["user", "assistant"].includes(message.role) ||
@@ -440,18 +464,29 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       });
     }
 
+    // Chọn prompt theo phiên đăng nhập đã xác thực.
+    // USER không thể gửi role OWNER để tự nâng quyền.
+    const activeSystemPrompt = owner
+      ? adminSettings.systemPrompt
+      : USER_SYSTEM_PROMPT;
+
     stats.totalMessages++;
 
     const models = [...new Set([MODEL, ...FALLBACK_MODELS])];
     let result;
 
     for (const model of models) {
-      result = await requestModel(model, messages);
+      result = await requestModel(
+        model,
+        conversation,
+        activeSystemPrompt
+      );
 
       if (result.ok) break;
 
       if (!result.modelError) {
         stats.failedReplies++;
+
         return res.status(result.status || 502).json({
           error: result.message
         });
@@ -460,6 +495,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
 
     if (!result?.ok) {
       stats.failedReplies++;
+
       return res.status(502).json({
         error: "Không có model AI khả dụng."
       });
@@ -469,6 +505,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
 
     if (!reply) {
       stats.failedReplies++;
+
       return res.status(502).json({
         error: "AI không trả về nội dung."
       });
