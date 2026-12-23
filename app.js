@@ -1,5 +1,6 @@
 const $ = selector => document.querySelector(selector);
-// Kiểm tra hỗ trợ đọc văn bản
+
+// Kiểm tra hỗ trợ đọc văn bản trên trình duyệt.
 const speechSupported =
   "speechSynthesis" in window &&
   "SpeechSynthesisUtterance" in window;
@@ -54,6 +55,8 @@ let autoSpeak = false;
 let latestAssistantText = "";
 let speechVoices = [];
 
+/* LIBRARIES */
+
 function loadScript(src) {
   if (libraryLoaders.has(src)) return libraryLoaders.get(src);
 
@@ -104,6 +107,8 @@ async function loadLibraries() {
     throw error;
   }
 }
+
+/* MATH */
 
 function normalizeMathSource(source) {
   let text = String(source ?? "");
@@ -258,6 +263,20 @@ function addMessage(role, content, imageUrl = null) {
   return element;
 }
 
+function stopSpeech() {
+  if (window.Cart3rTTS && typeof window.Cart3rTTS.stop === "function") {
+    try {
+      window.Cart3rTTS.stop();
+    } catch (error) {
+      console.error("Android TTS stop:", error);
+    }
+  }
+
+  if (speechSupported) {
+    speechSynthesis.cancel();
+  }
+}
+
 function clearChat() {
   messages = [];
   latestAssistantText = "";
@@ -266,9 +285,7 @@ function clearChat() {
 
   if (readLastButton) readLastButton.disabled = true;
 
-  if ("speechSynthesis" in window) {
-    speechSynthesis.cancel();
-  }
+  stopSpeech();
 }
 
 /* IMAGE */
@@ -590,15 +607,34 @@ function cleanTextForSpeech(text) {
 }
 
 function speakText(text) {
-  if (!speechSupported) {
-    toolStatus.textContent = "Thiết bị không hỗ trợ đọc văn bản.";
-    return;
-  }
-
   const cleanText = cleanTextForSpeech(text);
 
   if (!cleanText) {
     toolStatus.textContent = "Không có nội dung để đọc.";
+    return;
+  }
+
+  // ƯU TIÊN BỘ ĐỌC ANDROID TRONG APK.
+  if (
+    window.Cart3rTTS &&
+    typeof window.Cart3rTTS.speak === "function"
+  ) {
+    try {
+      window.Cart3rTTS.speak(cleanText);
+      toolStatus.textContent =
+        "🔊 CART3R đang đọc bằng giọng nói Android...";
+    } catch (error) {
+      console.error("CART3R Android TTS:", error);
+      toolStatus.textContent = "Không thể khởi động giọng đọc Android.";
+    }
+
+    return;
+  }
+
+  // DỰ PHÒNG KHI MỞ BẰNG TRÌNH DUYỆT.
+  if (!speechSupported) {
+    toolStatus.textContent =
+      "Trình duyệt không hỗ trợ đọc văn bản.";
     return;
   }
 
@@ -630,8 +666,12 @@ function speakText(text) {
   };
 
   utterance.onerror = event => {
-    if (event.error !== "canceled" && event.error !== "interrupted") {
-      toolStatus.textContent = "Không thể phát giọng nói trên thiết bị.";
+    if (
+      event.error !== "canceled" &&
+      event.error !== "interrupted"
+    ) {
+      toolStatus.textContent =
+        "Không thể phát giọng nói trên thiết bị.";
     }
   };
 
@@ -669,7 +709,7 @@ speakButton.addEventListener("click", () => {
       speakText(latestAssistantText);
     }
   } else {
-    if (speechSupported) speechSynthesis.cancel();
+    stopSpeech();
     toolStatus.textContent = "Đã tắt tự động đọc.";
   }
 });
