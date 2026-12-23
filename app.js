@@ -401,10 +401,7 @@ async function processImageFile(file) {
   }
 }
 
-/*
- * Nút ẢNH: chọn ảnh trong thư viện.
- * Android WebView sẽ gọi onShowFileChooser trong Activity.
- */
+/* GALLERY */
 
 const galleryButton = document.createElement("button");
 
@@ -439,8 +436,6 @@ cameraButton.addEventListener("click", () => {
   }
 });
 
-/* Thêm nút thư viện bên cạnh nút camera. */
-
 cameraButton.parentNode.insertBefore(
   galleryButton,
   cameraButton
@@ -455,7 +450,7 @@ imageInput.addEventListener("change", async () => {
   imageInput.value = "";
 });
 
-/* Nhận ảnh chụp từ Android Java. */
+/* CAMERA IMAGE FROM ANDROID */
 
 window.cart3rReceiveCameraImage = function(dataUrl) {
   if (!dataUrl || !dataUrl.startsWith("data:image/")) {
@@ -645,27 +640,85 @@ function getSupportedAudioType() {
   ) || "";
 }
 
+function getMicrophoneErrorMessage(error) {
+  const errorName = error?.name || "UnknownError";
+  const errorMessage = error?.message || "Không có chi tiết.";
+
+  const messages = {
+    NotAllowedError:
+      "Android hoặc WebView đang từ chối quyền micro.",
+    PermissionDeniedError:
+      "Quyền micro đã bị từ chối.",
+    NotFoundError:
+      "Không tìm thấy microphone trên thiết bị.",
+    NotReadableError:
+      "Micro đang bị ứng dụng khác sử dụng hoặc không thể mở.",
+    OverconstrainedError:
+      "Cấu hình micro không được thiết bị hỗ trợ.",
+    SecurityError:
+      "Trang web không được phép truy cập micro."
+  };
+
+  return (
+    (messages[errorName] || "Không thể mở micro.") +
+    " [" + errorName + "] " +
+    errorMessage
+  );
+}
+
 recordButton.addEventListener("click", async () => {
   if (recording) {
-    mediaRecorder.stop();
+    if (mediaRecorder && mediaRecorder.state !== "inactive") {
+      mediaRecorder.stop();
+    }
     return;
   }
 
-  if (
-    !navigator.mediaDevices?.getUserMedia ||
-    !window.MediaRecorder
-  ) {
+  if (!window.isSecureContext) {
     toolStatus.textContent =
-      "Thiết bị không hỗ trợ ghi âm trong WebView.";
+      "Micro cần kết nối HTTPS an toàn.";
 
     return;
   }
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toolStatus.textContent =
+      "WebView không cung cấp API getUserMedia.";
+
+    return;
+  }
+
+  if (!window.MediaRecorder) {
+    toolStatus.textContent =
+      "Thiết bị không hỗ trợ MediaRecorder.";
+
+    return;
+  }
+
+  recordButton.disabled = true;
+  toolStatus.textContent = "Đang yêu cầu quyền truy cập micro...";
 
   try {
-    const stream =
-      await navigator.mediaDevices.getUserMedia({
-        audio: true
-      });
+    // Android native bridge nếu có.
+    if (
+      window.Cart3rTTS &&
+      typeof window.Cart3rTTS.requestMicrophonePermission === "function"
+    ) {
+      try {
+        window.Cart3rTTS.requestMicrophonePermission();
+      } catch (bridgeError) {
+        console.warn("Android microphone bridge:", bridgeError);
+      }
+    }
+
+    // Yêu cầu quyền trực tiếp từ WebView.
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      }
+    });
 
     const mimeType = getSupportedAudioType();
 
@@ -681,6 +734,14 @@ recordButton.addEventListener("click", async () => {
       if (event.data && event.data.size > 0) {
         audioChunks.push(event.data);
       }
+    };
+
+    mediaRecorder.onerror = event => {
+      console.error("MediaRecorder error:", event.error);
+
+      toolStatus.textContent =
+        "Lỗi ghi âm: " +
+        (event.error?.message || "Không xác định.");
     };
 
     mediaRecorder.onstop = async () => {
@@ -719,10 +780,17 @@ recordButton.addEventListener("click", async () => {
       "Đang ghi âm... Nhấn DỪNG khi nói xong.";
 
   } catch (error) {
+    console.error("CART3R MICROPHONE ERROR:", error);
+
     toolStatus.textContent =
-      "Không mở được micro. Hãy kiểm tra quyền micro của ứng dụng.";
+      getMicrophoneErrorMessage(error);
+
+  } finally {
+    recordButton.disabled = false;
   }
 });
+
+/* TRANSCRIBE AUDIO */
 
 async function transcribeAudio(blob) {
   toolStatus.textContent =
