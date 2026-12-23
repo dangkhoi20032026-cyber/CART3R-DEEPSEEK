@@ -424,7 +424,148 @@ app.get("/api/owner/dashboard", requireOwner, (req, res) => {
     }
   });
 });
+/* OWNER VIEW ALL CHAT HISTORY */
 
+app.get("/api/owner/conversations", requireOwner, async (req, res) => {
+  try {
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+      return res.status(503).json({
+        ok: false,
+        error: "Supabase chưa được cấu hình."
+      });
+    }
+
+    const query = new URLSearchParams({
+      select: "conversation_id,role,content,created_at",
+      order: "created_at.desc",
+      limit: "1000"
+    });
+
+    const response = await fetch(
+      `${SUPABASE_URL}/rest/v1/chat_messages?${query}`,
+      {
+        headers: {
+          apikey: SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`
+        },
+        signal: AbortSignal.timeout(20000)
+      }
+    );
+
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(`Supabase error ${response.status}: ${detail}`);
+    }
+
+    const rows = await response.json();
+    const grouped = new Map();
+
+    for (const row of rows) {
+      if (!row.conversation_id) continue;
+
+      if (!grouped.has(row.conversation_id)) {
+        grouped.set(row.conversation_id, {
+          conversationId: row.conversation_id,
+          lastMessageAt: row.created_at,
+          messageCount: 0,
+          preview: ""
+        });
+      }
+
+      const item = grouped.get(row.conversation_id);
+      item.messageCount++;
+
+      if (!item.preview && row.content) {
+        item.preview = String(row.content).slice(0, 180);
+      }
+    }
+
+    res.set("Cache-Control", "no-store");
+
+    res.json({
+      ok: true,
+      conversations: [...grouped.values()],
+      scannedMessages: rows.length,
+      limited: rows.length >= 1000
+    });
+
+  } catch (error) {
+    console.error("OWNER conversation list error:", error);
+
+    res.status(500).json({
+      ok: false,
+      error: "Không tải được danh sách hội thoại."
+    });
+  }
+});
+
+
+/* OWNER READ ONE CONVERSATION */
+
+app.get(
+  "/api/owner/conversations/:id",
+  requireOwner,
+  async (req, res) => {
+    try {
+      if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+        return res.status(503).json({
+          ok: false,
+          error: "Supabase chưa được cấu hình."
+        });
+      }
+
+      const conversationId = req.params.id;
+
+      if (!/^[a-f0-9-]{36}$/i.test(conversationId)) {
+        return res.status(400).json({
+          ok: false,
+          error: "Mã hội thoại không hợp lệ."
+        });
+      }
+
+      const query = new URLSearchParams({
+        select: "role,content,created_at",
+        conversation_id: `eq.${conversationId}`,
+        order: "created_at.asc",
+        limit: "1000"
+      });
+
+      const response = await fetch(
+        `${SUPABASE_URL}/rest/v1/chat_messages?${query}`,
+        {
+          headers: {
+            apikey: SUPABASE_SERVICE_ROLE_KEY,
+            Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`
+          },
+          signal: AbortSignal.timeout(20000)
+        }
+      );
+
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error(`Supabase error ${response.status}: ${detail}`);
+      }
+
+      const messages = await response.json();
+
+      res.set("Cache-Control", "no-store");
+
+      res.json({
+        ok: true,
+        conversationId,
+        messages
+      });
+
+    } catch (error) {
+      console.error("OWNER conversation detail error:", error);
+
+      res.status(500).json({
+        ok: false,
+        error: "Không tải được nội dung hội thoại."
+      });
+    }
+  }
+);
 /* OWNER SETTINGS */
 
 app.post("/api/owner/settings", requireOwner, (req, res) => {
