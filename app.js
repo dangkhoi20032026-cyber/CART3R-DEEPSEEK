@@ -23,6 +23,15 @@ const systemPromptInput = $("#systemPromptInput");
 const saveSettingsButton = $("#saveSettingsButton");
 const settingsMessage = $("#settingsMessage");
 
+const imageInput = $("#imageInput");
+const cameraButton = $("#cameraButton");
+const imagePreview = $("#imagePreview");
+const previewImage = $("#previewImage");
+const removeImageButton = $("#removeImageButton");
+const recordButton = $("#recordButton");
+const speakButton = $("#speakButton");
+const toolStatus = $("#toolStatus");
+
 let ownerAuthenticated = false;
 let messages = [];
 let sending = false;
@@ -30,28 +39,25 @@ let dashboardTimer = null;
 let librariesReady = null;
 let libraryLoaders = new Map();
 
-/* =====================================
-   LOAD LIBRARIES
-===================================== */
+let selectedImage = null;
+let mediaRecorder = null;
+let audioChunks = [];
+let recording = false;
+let autoSpeak = false;
+
+/* LIBRARIES */
 
 function loadScript(src) {
-  if (libraryLoaders.has(src)) {
-    return libraryLoaders.get(src);
-  }
+  if (libraryLoaders.has(src)) return libraryLoaders.get(src);
 
   const promise = new Promise((resolve, reject) => {
     const script = document.createElement("script");
-
     script.src = src;
-    script.defer = true;
-
     script.onload = resolve;
-
     script.onerror = () => {
       libraryLoaders.delete(src);
       reject(new Error("Không tải được thư viện."));
     };
-
     document.head.appendChild(script);
   });
 
@@ -65,329 +71,142 @@ async function loadLibraries() {
   librariesReady = (async () => {
     const base = "https://cdn.jsdelivr.net/npm/";
 
-    await loadScript(
-      base + "marked@15.0.12/marked.min.js"
-    );
+    await loadScript(base + "marked@15.0.12/marked.min.js");
+    await loadScript(base + "dompurify@3.2.6/dist/purify.min.js");
 
-    await loadScript(
-      base + "dompurify@3.2.6/dist/purify.min.js"
-    );
-
-    if (!document.querySelector("#cart3r-katex-css")) {
+    if (!$("#cart3r-katex-css")) {
       const css = document.createElement("link");
-
       css.id = "cart3r-katex-css";
       css.rel = "stylesheet";
-      css.href =
-        base + "katex@0.16.22/dist/katex.min.css";
-
+      css.href = base + "katex@0.16.22/dist/katex.min.css";
       document.head.appendChild(css);
     }
 
-    await loadScript(
-      base + "katex@0.16.22/dist/katex.min.js"
-    );
+    await loadScript(base + "katex@0.16.22/dist/katex.min.js");
+    await loadScript(base + "katex@0.16.22/dist/contrib/auto-render.min.js");
 
-    await loadScript(
-      base + "katex@0.16.22/dist/contrib/auto-render.min.js"
-    );
-
-    if (
-      !window.marked ||
-      !window.DOMPurify ||
-      !window.katex ||
-      !window.renderMathInElement
-    ) {
-      throw new Error("Thư viện CART3R chưa sẵn sàng.");
+    if (!window.marked || !window.DOMPurify || !window.renderMathInElement) {
+      throw new Error("Thư viện hiển thị chưa sẵn sàng.");
     }
-
-    return true;
   })();
 
   try {
-    return await librariesReady;
+    await librariesReady;
   } catch (error) {
     librariesReady = null;
     throw error;
   }
 }
 
-/* =====================================
-   HTML ESCAPE
-===================================== */
-
-function escapeHTML(value) {
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
-}
-
-/* =====================================
-   NORMALIZE MATHEMATICS
-===================================== */
+/* MATH */
 
 function normalizeMathSource(source) {
   let text = String(source ?? "");
 
-  /*
-   * Dạng:
-   * \sqrt{53/14}
-   *
-   * Chuyển thành:
-   * \sqrt{\frac{53}{14}}
-   */
-
   text = text.replace(
     /\\sqrt\s*\{\s*(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)\s*\}/g,
-    (_, numerator, denominator) =>
-      String.raw`\sqrt{\frac{${numerator}}{${denominator}}}`
+    (_, a, b) => String.raw`\sqrt{\frac{${a}}{${b}}}`
   );
-
-  /*
-   * Dạng:
-   * \sqrt{(53/14)}
-   */
-
-  text = text.replace(
-    /\\sqrt\s*\{\s*\(\s*(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)\s*\)\s*\}/g,
-    (_, numerator, denominator) =>
-      String.raw`\sqrt{\frac{${numerator}}{${denominator}}}`
-  );
-
-  /*
-   * Dạng:
-   * √(53/14)
-   *
-   * Nếu nằm trong công thức LaTeX thì chuyển
-   * thành LaTeX chuẩn, không dùng dấu chia ASCII.
-   */
 
   text = text.replace(
     /√\(\s*(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)\s*\)/g,
-    (_, numerator, denominator) =>
-      String.raw`\sqrt{\frac{${numerator}}{${denominator}}}`
+    (_, a, b) => String.raw`\sqrt{\frac{${a}}{${b}}}`
   );
-
-  /*
-   * Dạng Unicode có ±:
-   * ±√(53/14)
-   *
-   * Tự tạo vùng công thức nếu đang là văn bản thường.
-   */
 
   text = text.replace(
     /(?<!\\)\b(x\s*=\s*)?([±+\-]?)\s*√\(\s*(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)\s*\)/g,
-    (_, variable = "", sign = "", numerator, denominator) => {
+    (_, variable = "", sign = "", a, b) => {
       const prefix = variable ? "x=" : "";
-      const mathSign = sign === "±"
-        ? String.raw`\pm`
-        : sign;
-
-      return (
-        String.raw`\(` +
-        prefix +
-        mathSign +
-        String.raw`\sqrt{\frac{${numerator}}{${denominator}}}` +
-        String.raw`\)`
-      );
+      const mathSign = sign === "±" ? String.raw`\pm` : sign;
+      return String.raw`\(${prefix}${mathSign}\sqrt{\frac{${a}}{${b}}}\)`;
     }
   );
 
   return text;
 }
 
-/* =====================================
-   PROTECT LATEX
-===================================== */
-
 function protectMath(source) {
   const formulas = [];
+  const pattern = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$[^$\n]+\$/g;
 
-  source = normalizeMathSource(source);
+  const text = source.replace(pattern, formula => {
+    const index = formulas.push(formula) - 1;
+    return `CART3RMATHTOKEN${index}END`;
+  });
 
-  const pattern =
-    /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$[^$\n]+\$/g;
-
-  const protectedText = source.replace(
-    pattern,
-    formula => {
-      const index = formulas.push(formula) - 1;
-
-      return `CART3RMATHTOKEN${index}END`;
-    }
-  );
-
-  return {
-    text: protectedText,
-    formulas
-  };
+  return { text, formulas };
 }
-
-/* =====================================
-   RESTORE LATEX
-===================================== */
 
 function restoreMath(html, formulas) {
-  return html.replace(
-    /CART3RMATHTOKEN(\d+)END/g,
-    (match, index) => {
-      const formula = formulas[Number(index)];
-
-      if (formula === undefined) {
-        return match;
-      }
-
-      return escapeHTML(formula);
-    }
-  );
+  return html.replace(/CART3RMATHTOKEN(\d+)END/g, (match, index) => {
+    const formula = formulas[Number(index)];
+    return formula === undefined
+      ? match
+      : formula.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  });
 }
-
-/* =====================================
-   MARKDOWN + KATEX
-===================================== */
 
 async function renderAssistantMessage(element, content) {
   const source = normalizeMathSource(content);
 
   try {
     await loadLibraries();
-
     if (!element.isConnected) return;
 
-    // Bảo vệ LaTeX trước khi Markdown xử lý.
     const protectedResult = protectMath(source);
+    const markdownHTML = window.marked.parse(protectedResult.text, {
+      gfm: true,
+      breaks: true
+    });
 
-    // Chuyển Markdown thành HTML.
-    const markdownHTML = window.marked.parse(
-      protectedResult.text,
-      {
-        gfm: true,
-        breaks: true
-      }
-    );
-
-    // Khôi phục công thức.
-    const restoredHTML = restoreMath(
-      markdownHTML,
-      protectedResult.formulas
-    );
-
-    // Lọc HTML nguy hiểm.
-    const safeHTML = window.DOMPurify.sanitize(
-      restoredHTML,
-      {
-        USE_PROFILES: {
-          html: true
-        }
-      }
-    );
+    const restoredHTML = restoreMath(markdownHTML, protectedResult.formulas);
+    const safeHTML = window.DOMPurify.sanitize(restoredHTML, {
+      USE_PROFILES: { html: true }
+    });
 
     element.innerHTML = safeHTML;
 
-    // Render công thức toán.
     window.renderMathInElement(element, {
       delimiters: [
-        {
-          left: "$$",
-          right: "$$",
-          display: true
-        },
-        {
-          left: "\\[",
-          right: "\\]",
-          display: true
-        },
-        {
-          left: "\\(",
-          right: "\\)",
-          display: false
-        },
-        {
-          left: "$",
-          right: "$",
-          display: false
-        }
+        { left: "$$", right: "$$", display: true },
+        { left: "\\[", right: "\\]", display: true },
+        { left: "\\(", right: "\\)", display: false },
+        { left: "$", right: "$", display: false }
       ],
-
       throwOnError: false,
       strict: "ignore",
       trust: false,
-
-      ignoredTags: [
-        "script",
-        "noscript",
-        "style",
-        "textarea",
-        "pre",
-        "code",
-        "option"
-      ]
+      ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code", "option"]
     });
-
   } catch (error) {
     console.error("CART3R renderer:", error);
-
-    // CDN lỗi thì vẫn giữ nội dung gốc.
     element.textContent = source;
   }
 }
 
-/* =====================================
-   ROLE MANAGEMENT
-===================================== */
+/* ROLE */
 
 function setOwnerStatus(authenticated) {
   ownerAuthenticated = authenticated;
 
-  if (roleBadge) {
-    roleBadge.textContent = authenticated
-      ? "OWNER"
-      : "USER";
+  roleBadge.textContent = authenticated ? "OWNER" : "USER";
+  roleBadge.classList.toggle("owner", authenticated);
+  ownerButton.textContent = authenticated ? "OWNER LOGOUT" : "OWNER LOGIN";
 
-    roleBadge.classList.toggle(
-      "owner",
-      authenticated
-    );
-  }
+  ownerPanel.classList.toggle("hidden", !authenticated);
+  document.body.classList.toggle("owner-mode", authenticated);
+  document.body.classList.toggle("user-mode", !authenticated);
 
-  if (ownerButton) {
-    ownerButton.textContent = authenticated
-      ? "OWNER LOGOUT"
-      : "OWNER LOGIN";
-  }
+  const title = welcome.querySelector("h1");
+  const description = welcome.querySelector("p");
 
-  ownerPanel?.classList.toggle(
-    "hidden",
-    !authenticated
-  );
+  if (title) title.innerHTML = authenticated
+    ? "CART3R<span>.JAILBREAK</span>"
+    : "CART3R<span>.AI</span>";
 
-  document.body.classList.toggle(
-    "owner-mode",
-    authenticated
-  );
-
-  document.body.classList.toggle(
-    "user-mode",
-    !authenticated
-  );
-
-  const welcomeTitle = welcome?.querySelector("h1");
-  const welcomeDescription = welcome?.querySelector("p");
-
-  if (welcomeTitle) {
-    welcomeTitle.textContent = authenticated
-      ? "CART3R.JAILBREAK"
-      : "CART3R AI";
-  }
-
-  if (welcomeDescription) {
-    welcomeDescription.textContent = authenticated
-      ? "OWNER MODE • ADVANCED AI SYSTEM"
-      : "Your personal AI assistant";
-  }
+  if (description) description.textContent = authenticated
+    ? "OWNER MODE • ADVANCED AI SYSTEM"
+    : "Your personal AI assistant";
 
   if (authenticated) {
     loadDashboard();
@@ -397,149 +216,364 @@ function setOwnerStatus(authenticated) {
   }
 }
 
-/* =====================================
-   ADD MESSAGE
-===================================== */
+/* MESSAGES */
 
-function addMessage(role, content) {
-  welcome?.classList.add("hidden");
+function addMessage(role, content, imageUrl = null) {
+  welcome.classList.add("hidden");
 
   const element = document.createElement("div");
-
   element.className = `message ${role}`;
+
+  if (imageUrl && role === "user") {
+    const image = document.createElement("img");
+    image.className = "message-image";
+    image.src = imageUrl;
+    image.alt = "Ảnh người dùng gửi";
+    element.appendChild(image);
+  }
 
   if (role === "assistant") {
     element.textContent = String(content ?? "");
     renderAssistantMessage(element, content);
   } else {
-    element.textContent = String(content ?? "");
+    const text = document.createElement("div");
+    text.textContent = String(content ?? "");
+    element.appendChild(text);
   }
 
   chatMessages.appendChild(element);
-
-  element.scrollIntoView({
-    behavior: "smooth",
-    block: "end"
-  });
-
+  element.scrollIntoView({ behavior: "smooth", block: "end" });
   return element;
 }
 
-/* =====================================
-   CHECK OWNER
-===================================== */
+/* IMAGE */
 
-async function checkOwner() {
-  try {
-    const response = await fetch(
-      "/api/owner/status",
-      {
-        credentials: "same-origin"
-      }
-    );
-
-    setOwnerStatus(response.ok);
-
-  } catch (error) {
-    console.error(error);
-    setOwnerStatus(false);
-  }
+function fileToDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Không đọc được ảnh."));
+    reader.readAsDataURL(file);
+  });
 }
 
-/* =====================================
-   SEND MESSAGE
-===================================== */
+async function compressImage(file) {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("File được chọn không phải ảnh.");
+  }
 
-async function sendMessage(text) {
-  if (sending || !text.trim()) return;
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Chỉ hỗ trợ ảnh JPG, PNG hoặc WEBP.");
+  }
 
-  sending = true;
+  const originalData = await fileToDataURL(file);
+  const image = new Image();
 
-  sendButton.disabled = true;
-
-  messages.push({
-    role: "user",
-    content: text.trim()
+  await new Promise((resolve, reject) => {
+    image.onload = resolve;
+    image.onerror = () => reject(new Error("Không mở được ảnh."));
+    image.src = originalData;
   });
 
-  addMessage("user", text.trim());
+  const maxSide = 1600;
+  const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+  const canvas = document.createElement("canvas");
 
-  const loading = addMessage(
-    "assistant",
-    "CART3R đang suy nghĩ..."
-  );
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+
+  const context = canvas.getContext("2d");
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+  return canvas.toDataURL("image/jpeg", 0.82);
+}
+
+cameraButton.addEventListener("click", () => imageInput.click());
+
+imageInput.addEventListener("change", async () => {
+  const file = imageInput.files?.[0];
+  if (!file) return;
 
   try {
-    const response = await fetch(
-      "/api/chat",
-      {
-        method: "POST",
-        credentials: "same-origin",
+    toolStatus.textContent = "Đang xử lý ảnh...";
+    selectedImage = await compressImage(file);
+    previewImage.src = selectedImage;
+    imagePreview.classList.remove("hidden");
+    toolStatus.textContent = "Đã chọn ảnh. Nhập câu hỏi rồi nhấn GỬI.";
+    messageInput.required = false;
+  } catch (error) {
+    toolStatus.textContent = error.message;
+    selectedImage = null;
+  }
+});
 
-        headers: {
-          "Content-Type": "application/json"
-        },
+function clearSelectedImage() {
+  selectedImage = null;
+  imageInput.value = "";
+  previewImage.removeAttribute("src");
+  imagePreview.classList.add("hidden");
+  messageInput.required = true;
+}
 
-        body: JSON.stringify({
-          messages
-        })
-      }
-    );
+removeImageButton.addEventListener("click", clearSelectedImage);
+
+/* SEND CHAT */
+
+async function sendMessage(text, imageData = null) {
+  if (sending || (!text.trim() && !imageData)) return;
+
+  sending = true;
+  sendButton.disabled = true;
+  cameraButton.disabled = true;
+
+  const cleanText = text.trim() || "Hãy đọc nội dung trong ảnh và giải thích chi tiết.";
+  const imageForDisplay = imageData;
+
+  messages.push({ role: "user", content: cleanText });
+
+  addMessage("user", cleanText, imageForDisplay);
+
+  const loading = addMessage("assistant", "CART3R đang phân tích...");
+
+  try {
+    const response = await fetch("/api/chat", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages,
+        image: imageData
+      })
+    });
 
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(
-        data.error || "Không thể gửi tin nhắn."
-      );
+      throw new Error(data.error || "Không thể gửi tin nhắn.");
     }
 
-    messages.push({
-      role: "assistant",
-      content: data.reply
-    });
+    messages.push({ role: "assistant", content: data.reply });
 
     loading.classList.toggle(
       "owner-reply",
       data.role === "OWNER" && ownerAuthenticated
     );
 
-    await renderAssistantMessage(
-      loading,
-      data.reply
-    );
+    await renderAssistantMessage(loading, data.reply);
+
+    if (autoSpeak) speakText(data.reply);
 
   } catch (error) {
     loading.textContent = "Lỗi: " + error.message;
 
-    if (
-      messages.length &&
-      messages[messages.length - 1].role === "assistant"
-    ) {
+    if (messages[messages.length - 1]?.role === "user") {
       messages.pop();
     }
-
   } finally {
     sending = false;
     sendButton.disabled = false;
+    cameraButton.disabled = false;
     messageInput.focus();
 
-    if (ownerAuthenticated) {
-      loadDashboard();
-    }
+    if (ownerAuthenticated) loadDashboard();
   }
 }
 
-/* =====================================
-   DASHBOARD
-===================================== */
+chatForm.addEventListener("submit", async event => {
+  event.preventDefault();
+
+  const text = messageInput.value;
+  const image = selectedImage;
+
+  if (!text.trim() && !image) return;
+
+  messageInput.value = "";
+  clearSelectedImage();
+
+  await sendMessage(text, image);
+});
+
+messageInput.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    chatForm.requestSubmit();
+  }
+});
+
+/* AUDIO RECORDING */
+
+function getSupportedAudioType() {
+  if (!window.MediaRecorder) return "";
+
+  const types = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/ogg;codecs=opus",
+    "audio/mp4"
+  ];
+
+  return types.find(type => MediaRecorder.isTypeSupported(type)) || "";
+}
+
+recordButton.addEventListener("click", async () => {
+  if (recording) {
+    mediaRecorder.stop();
+    return;
+  }
+
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    toolStatus.textContent = "Trình duyệt này không hỗ trợ ghi âm. Hãy dùng Chrome.";
+    return;
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mimeType = getSupportedAudioType();
+
+    mediaRecorder = new MediaRecorder(
+      stream,
+      mimeType ? { mimeType } : undefined
+    );
+
+    audioChunks = [];
+    recording = true;
+
+    mediaRecorder.ondataavailable = event => {
+      if (event.data && event.data.size > 0) {
+        audioChunks.push(event.data);
+      }
+    };
+
+    mediaRecorder.onstop = async () => {
+      recording = false;
+      recordButton.classList.remove("recording");
+      recordButton.textContent = "🎙 MIC";
+      stream.getTracks().forEach(track => track.stop());
+
+      const blob = new Blob(audioChunks, {
+        type: mediaRecorder.mimeType || "audio/webm"
+      });
+
+      if (!blob.size) {
+        toolStatus.textContent = "Không thu được âm thanh.";
+        return;
+      }
+
+      if (blob.size > 20 * 1024 * 1024) {
+        toolStatus.textContent = "Bản ghi quá lớn. Hãy ghi âm ngắn hơn.";
+        return;
+      }
+
+      await transcribeAudio(blob);
+    };
+
+    mediaRecorder.start();
+    recordButton.classList.add("recording");
+    recordButton.textContent = "⏹ DỪNG";
+    toolStatus.textContent = "Đang ghi âm... Nhấn DỪNG khi nói xong.";
+
+  } catch (error) {
+    toolStatus.textContent = "Không mở được micro. Hãy cấp quyền micro cho trình duyệt.";
+  }
+});
+
+async function transcribeAudio(blob) {
+  toolStatus.textContent = "Đang chuyển giọng nói thành văn bản...";
+  recordButton.disabled = true;
+
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Không đọc được bản ghi."));
+      reader.readAsDataURL(blob);
+    });
+
+    const response = await fetch("/api/transcribe", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ audio: dataUrl })
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Không nhận dạng được giọng nói.");
+    }
+
+    messageInput.value = data.text.trim();
+    messageInput.focus();
+    toolStatus.textContent = "Đã nhận dạng giọng nói. Kiểm tra câu chữ rồi nhấn GỬI.";
+  } catch (error) {
+    toolStatus.textContent = error.message;
+  } finally {
+    recordButton.disabled = false;
+  }
+}
+
+/* TEXT TO SPEECH */
+
+function speakText(text) {
+  if (!("speechSynthesis" in window)) {
+    toolStatus.textContent = "Thiết bị không hỗ trợ đọc văn bản.";
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+
+  const cleanText = String(text)
+    .replace(/```[\s\S]*?```/g, "Đoạn mã.")
+    .replace(/\\\[[\s\S]*?\\\]/g, "Công thức toán.")
+    .replace(/\\\([\s\S]*?\\\)/g, "Công thức toán.")
+    .replace(/[#*_`]/g, " ")
+    .slice(0, 5000);
+
+  const utterance = new SpeechSynthesisUtterance(cleanText);
+  utterance.lang = "vi-VN";
+  utterance.rate = 1;
+  utterance.pitch = 1;
+
+  const voices = speechSynthesis.getVoices();
+  const vietnameseVoice = voices.find(voice =>
+    voice.lang.toLowerCase().startsWith("vi")
+  );
+
+  if (vietnameseVoice) utterance.voice = vietnameseVoice;
+
+  speechSynthesis.speak(utterance);
+}
+
+speakButton.addEventListener("click", () => {
+  autoSpeak = !autoSpeak;
+  speakButton.textContent = autoSpeak ? "🔊 TỰ ĐỌC: BẬT" : "🔊 ĐỌC";
+
+  if (autoSpeak) {
+    toolStatus.textContent = "Đã bật tự động đọc câu trả lời.";
+  } else {
+    window.speechSynthesis?.cancel();
+    toolStatus.textContent = "Đã tắt tự động đọc.";
+  }
+});
+
+/* OWNER STATUS */
+
+async function checkOwner() {
+  try {
+    const response = await fetch("/api/owner/status", {
+      credentials: "same-origin"
+    });
+    setOwnerStatus(response.ok);
+  } catch {
+    setOwnerStatus(false);
+  }
+}
+
+/* DASHBOARD */
 
 function formatUptime(seconds) {
   const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor(
-    (seconds % 3600) / 60
-  );
-
+  const minutes = Math.floor((seconds % 3600) / 60);
   return `${hours} giờ ${minutes} phút`;
 }
 
@@ -547,12 +581,9 @@ async function loadDashboard() {
   if (!ownerAuthenticated) return;
 
   try {
-    const response = await fetch(
-      "/api/owner/dashboard",
-      {
-        credentials: "same-origin"
-      }
-    );
+    const response = await fetch("/api/owner/dashboard", {
+      credentials: "same-origin"
+    });
 
     if (response.status === 401) {
       setOwnerStatus(false);
@@ -560,174 +591,86 @@ async function loadDashboard() {
     }
 
     const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Không tải được bảng điều khiển.");
 
-    if (!response.ok) {
-      throw new Error(
-        data.error || "Không tải được bảng điều khiển."
-      );
+    chatState.checked = data.settings.chatEnabled;
+
+    if (document.activeElement !== systemPromptInput) {
+      systemPromptInput.value = data.settings.systemPrompt;
     }
 
-    if (chatState) {
-      chatState.checked =
-        data.settings.chatEnabled;
-    }
-
-    if (
-      systemPromptInput &&
-      document.activeElement !== systemPromptInput
-    ) {
-      systemPromptInput.value =
-        data.settings.systemPrompt;
-    }
-
-    if (messageCount) {
-      messageCount.textContent =
-        data.stats.totalMessages;
-    }
-
-    if (replyCount) {
-      replyCount.textContent =
-        data.stats.successfulReplies;
-    }
-
-    if (uptimeValue) {
-      uptimeValue.textContent =
-        formatUptime(data.stats.uptimeSeconds);
-    }
+    messageCount.textContent = data.stats.totalMessages;
+    replyCount.textContent = data.stats.successfulReplies;
+    uptimeValue.textContent = formatUptime(data.stats.uptimeSeconds);
 
   } catch (error) {
-    if (settingsMessage) {
-      settingsMessage.textContent = error.message;
-    }
+    settingsMessage.textContent = error.message;
   }
 
   if (!dashboardTimer) {
-    dashboardTimer = setInterval(
-      loadDashboard,
-      15000
-    );
+    dashboardTimer = setInterval(loadDashboard, 15000);
   }
 }
 
-/* =====================================
-   SAVE SETTINGS
-===================================== */
+/* SAVE OWNER SETTINGS */
 
 async function saveSettings() {
   if (!ownerAuthenticated) return;
 
   saveSettingsButton.disabled = true;
-
   settingsMessage.textContent = "Đang lưu...";
 
   try {
-    const response = await fetch(
-      "/api/owner/settings",
-      {
-        method: "POST",
-        credentials: "same-origin",
-
-        headers: {
-          "Content-Type": "application/json"
-        },
-
-        body: JSON.stringify({
-          chatEnabled: chatState.checked,
-          systemPrompt: systemPromptInput.value
-        })
-      }
-    );
+    const response = await fetch("/api/owner/settings", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chatEnabled: chatState.checked,
+        systemPrompt: systemPromptInput.value
+      })
+    });
 
     const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Không thể lưu cài đặt.");
 
-    if (!response.ok) {
-      throw new Error(
-        data.error || "Không thể lưu cài đặt."
-      );
-    }
-
-    settingsMessage.textContent =
-      "Đã lưu cài đặt thành công.";
-
+    settingsMessage.textContent = "Đã lưu cài đặt thành công.";
     await loadDashboard();
-
   } catch (error) {
     settingsMessage.textContent = error.message;
-
   } finally {
     saveSettingsButton.disabled = false;
   }
 }
 
-/* =====================================
-   CHAT FORM
-===================================== */
+saveSettingsButton.addEventListener("click", saveSettings);
 
-chatForm.addEventListener("submit", async event => {
-  event.preventDefault();
-
-  const text = messageInput.value;
-
-  if (!text.trim()) return;
-
-  messageInput.value = "";
-
-  await sendMessage(text);
-});
-
-messageInput.addEventListener("keydown", event => {
-  if (
-    event.key === "Enter" &&
-    !event.shiftKey
-  ) {
-    event.preventDefault();
-    chatForm.requestSubmit();
-  }
-});
-
-/* =====================================
-   OWNER LOGIN / LOGOUT
-===================================== */
+/* OWNER LOGIN / LOGOUT */
 
 ownerButton.addEventListener("click", async () => {
   if (ownerAuthenticated) {
     try {
-      const response = await fetch(
-        "/api/owner/logout",
-        {
-          method: "POST",
-          credentials: "same-origin"
-        }
-      );
+      const response = await fetch("/api/owner/logout", {
+        method: "POST",
+        credentials: "same-origin"
+      });
 
-      if (!response.ok) {
-        throw new Error("Đăng xuất thất bại.");
-      }
+      if (!response.ok) throw new Error("Đăng xuất thất bại.");
 
       setOwnerStatus(false);
-
       messages = [];
-
       chatMessages.replaceChildren();
-
-      welcome?.classList.remove("hidden");
-
+      welcome.classList.remove("hidden");
     } catch (error) {
       alert(error.message);
     }
-
     return;
   }
 
   ownerError.textContent = "";
   ownerPassword.value = "";
-
   ownerModal.classList.remove("hidden");
 });
-
-/* =====================================
-   CLOSE MODAL
-===================================== */
 
 closeModal.addEventListener("click", () => {
   ownerModal.classList.add("hidden");
@@ -739,89 +682,46 @@ ownerModal.addEventListener("click", event => {
   }
 });
 
-/* =====================================
-   OWNER LOGIN FORM
-===================================== */
-
 ownerForm.addEventListener("submit", async event => {
   event.preventDefault();
-
   ownerError.textContent = "";
 
   try {
-    const response = await fetch(
-      "/api/owner/login",
-      {
-        method: "POST",
-        credentials: "same-origin",
-
-        headers: {
-          "Content-Type": "application/json"
-        },
-
-        body: JSON.stringify({
-          password: ownerPassword.value
-        })
-      }
-    );
+    const response = await fetch("/api/owner/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: ownerPassword.value })
+    });
 
     const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        data.error || "Đăng nhập thất bại."
-      );
-    }
+    if (!response.ok) throw new Error(data.error || "Đăng nhập thất bại.");
 
     ownerModal.classList.add("hidden");
-
     ownerPassword.value = "";
-
     messages = [];
-
     chatMessages.replaceChildren();
-
-    welcome?.classList.remove("hidden");
-
+    welcome.classList.remove("hidden");
     setOwnerStatus(true);
-
   } catch (error) {
     ownerError.textContent = error.message;
   }
 });
 
-/* =====================================
-   SAVE SETTINGS BUTTON
-===================================== */
-
-saveSettingsButton.addEventListener(
-  "click",
-  saveSettings
-);
-
-/* =====================================
-   SUGGESTIONS
-===================================== */
+/* SUGGESTIONS */
 
 document.querySelectorAll(".suggestion").forEach(button => {
   button.addEventListener("click", () => {
     messageInput.value = button.dataset.prompt;
-
     chatForm.requestSubmit();
   });
 });
 
-/* =====================================
-   INITIALIZE
-===================================== */
+/* INIT */
 
 setOwnerStatus(false);
-
 checkOwner();
 
 loadLibraries().catch(error => {
-  console.error(
-    "CART3R library loading failed:",
-    error
-  );
+  console.error("CART3R libraries:", error);
 });
