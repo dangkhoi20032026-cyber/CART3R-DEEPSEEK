@@ -31,6 +31,8 @@ let selectedOwnerConversationId = null;
 
 const imageInput = $("#imageInput");
 const cameraButton = $("#cameraButton");
+const galleryInput = $("#galleryInput");
+const galleryButton = $("#galleryButton");
 const imagePreview = $("#imagePreview");
 const previewImage = $("#previewImage");
 const removeImageButton = $("#removeImageButton");
@@ -319,10 +321,8 @@ async function compressImage(file) {
   return canvas.toDataURL("image/jpeg", 0.82);
 }
 
-cameraButton.addEventListener("click", () => imageInput.click());
-
-imageInput.addEventListener("change", async () => {
-  const file = imageInput.files?.[0];
+async function handleImageSelection(event) {
+  const file = event.target.files?.[0];
   if (!file) return;
 
   try {
@@ -336,11 +336,18 @@ imageInput.addEventListener("change", async () => {
     toolStatus.textContent = error.message;
     selectedImage = null;
   }
-});
+}
+
+cameraButton.addEventListener("click", () => imageInput.click());
+galleryButton.addEventListener("click", () => galleryInput.click());
+
+imageInput.addEventListener("change", handleImageSelection);
+galleryInput.addEventListener("change", handleImageSelection);
 
 function clearSelectedImage() {
   selectedImage = null;
   imageInput.value = "";
+  galleryInput.value = "";
   previewImage.removeAttribute("src");
   imagePreview.classList.add("hidden");
   messageInput.required = true;
@@ -356,12 +363,12 @@ async function sendMessage(text, imageData = null) {
   sending = true;
   sendButton.disabled = true;
   cameraButton.disabled = true;
+  galleryButton.disabled = true;
 
   const cleanText = text.trim() || "Hãy đọc nội dung trong ảnh và giải thích chi tiết.";
   const imageForDisplay = imageData;
 
   messages.push({ role: "user", content: cleanText });
-
   addMessage("user", cleanText, imageForDisplay);
 
   const loading = addMessage("assistant", "CART3R đang phân tích...");
@@ -411,6 +418,7 @@ async function sendMessage(text, imageData = null) {
     sending = false;
     sendButton.disabled = false;
     cameraButton.disabled = false;
+    galleryButton.disabled = false;
     messageInput.focus();
 
     if (ownerAuthenticated) loadDashboard();
@@ -437,6 +445,7 @@ messageInput.addEventListener("keydown", event => {
     chatForm.requestSubmit();
   }
 });
+
 /* AUDIO RECORDING */
 
 function getSupportedAudioType() {
@@ -581,17 +590,12 @@ function waitForVoices() {
 function makeSpeechText(source) {
   let text = String(source ?? "");
 
-  // Không đọc nguyên khối mã lập trình.
   text = text.replace(/```[\s\S]*?```/g, " Có một đoạn mã lập trình. ");
   text = text.replace(/`([^`]+)`/g, "$1");
-
-  // Đọc công thức như một cụm thay vì phát âm các dấu LaTeX.
   text = text.replace(/\$\$[\s\S]*?\$\$/g, " Công thức toán học. ");
   text = text.replace(/\\\[[\s\S]*?\\\]/g, " Công thức toán học. ");
   text = text.replace(/\\\([\s\S]*?\\\)/g, " Công thức toán học. ");
   text = text.replace(/(?<!\\)\$[^$\n]+\$/g, " công thức toán học ");
-
-  // Bỏ markdown và URL để giọng đọc tự nhiên hơn.
   text = text.replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1");
   text = text.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
   text = text.replace(/https?:\/\/\S+/g, " liên kết ");
@@ -735,6 +739,7 @@ async function loadDashboard() {
     dashboardTimer = setInterval(loadDashboard, 15000);
   }
 }
+
 /* OWNER CHAT HISTORY */
 
 function formatOwnerHistoryDate(value) {
