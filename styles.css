@@ -1,4 +1,3 @@
-
 * {
   box-sizing: border-box;
 }
@@ -9,12 +8,19 @@ body {
   background: #090909;
   color: #f5f5f5;
   font-family: Arial, sans-serif;
+  transition: background .25s ease;
 }
 
 button {
   cursor: pointer;
   font-weight: bold;
 }
+
+.hidden {
+  display: none !important;
+}
+
+/* HEADER */
 
 .topbar {
   height: 65px;
@@ -24,6 +30,7 @@ button {
   align-items: center;
   background: #111;
   border-bottom: 1px solid #292929;
+  transition: .25s;
 }
 
 .brand {
@@ -51,8 +58,10 @@ button {
 }
 
 .role-badge.owner {
-  color: #ff4a4a;
-  border-color: #a71919;
+  color: #fff;
+  background: #a71919;
+  border-color: #ff4545;
+  box-shadow: 0 0 12px #ff202044;
 }
 
 .owner-button {
@@ -61,11 +70,14 @@ button {
   background: #a91616;
   border: 0;
   border-radius: 7px;
+  transition: .2s;
 }
 
 .owner-button:hover {
   background: #d51e1e;
 }
+
+/* MAIN */
 
 .main {
   width: min(850px, 100%);
@@ -75,6 +87,8 @@ button {
   flex-direction: column;
   padding: 25px 18px 12px;
 }
+
+/* WELCOME */
 
 .welcome {
   margin: auto 0;
@@ -107,6 +121,8 @@ button {
   font-size: 13px;
 }
 
+/* CHAT */
+
 .messages {
   flex: 1;
   display: flex;
@@ -134,6 +150,12 @@ button {
   background: #191919;
   border: 1px solid #303030;
 }
+
+.message.assistant.owner-reply {
+  border-left: 3px solid #ff3333;
+}
+
+/* COMPOSER */
 
 .composer {
   display: flex;
@@ -177,6 +199,23 @@ button {
   margin: 12px 0;
 }
 
+/* OWNER PANEL */
+
+#ownerPanel {
+  border: 1px solid #8e2424;
+  border-radius: 12px;
+  padding: 15px;
+  margin-bottom: 18px;
+  background: #160909;
+  box-shadow: 0 0 15px #a7191918;
+}
+
+#ownerPanel.hidden {
+  display: none !important;
+}
+
+/* OWNER MODAL */
+
 .modal {
   position: fixed;
   inset: 0;
@@ -185,10 +224,6 @@ button {
   place-items: center;
   padding: 20px;
   background: #000c;
-}
-
-.hidden {
-  display: none;
 }
 
 .modal-card {
@@ -239,6 +274,97 @@ button {
   color: #ff5656 !important;
 }
 
+/* ==========================
+   USER MODE
+========================== */
+
+body.user-mode {
+  background: #090909;
+}
+
+body.user-mode .topbar {
+  background: #111;
+  border-bottom-color: #292929;
+}
+
+body.user-mode .message.assistant {
+  background: #191919;
+  border-color: #303030;
+}
+
+body.user-mode .composer {
+  background: #151515;
+  border-color: #383838;
+}
+
+/* ==========================
+   OWNER MODE
+========================== */
+
+body.owner-mode {
+  background:
+    radial-gradient(ellipse at top, #250707 0%, #090909 55%);
+}
+
+body.owner-mode .topbar {
+  background: #160707;
+  border-bottom: 1px solid #8e1717;
+  box-shadow: 0 3px 25px #d51e1e18;
+}
+
+body.owner-mode .brand span {
+  color: #ff3030;
+  text-shadow: 0 0 12px #ff202066;
+}
+
+body.owner-mode .role-badge {
+  color: white;
+  background: #8d1010;
+  border-color: #ff3636;
+}
+
+body.owner-mode .owner-button {
+  background: #e02020;
+  box-shadow: 0 0 15px #e0202044;
+}
+
+body.owner-mode .logo {
+  background: #210808;
+  border-color: #ff3030;
+  color: #ff4545;
+  box-shadow:
+    0 0 20px #ff202044,
+    inset 0 0 20px #ff202018;
+}
+
+body.owner-mode .welcome h1 {
+  color: #ff4545;
+  text-shadow: 0 0 20px #ff202044;
+}
+
+body.owner-mode .message.assistant {
+  background: #200c0c;
+  border: 1px solid #8f2424;
+  box-shadow: 0 0 12px #a7191918;
+}
+
+body.owner-mode .message.assistant.owner-reply {
+  border-left: 3px solid #ff3434;
+}
+
+body.owner-mode .composer {
+  background: #190909;
+  border-color: #9b2424;
+  box-shadow: 0 0 15px #a7191918;
+}
+
+body.owner-mode .modal-card {
+  background: #190909;
+  border-color: #e02020;
+}
+
+/* MOBILE */
+
 @media (max-width: 480px) {
   .topbar {
     padding: 0 12px;
@@ -255,5 +381,14 @@ button {
 
   .role-badge {
     font-size: 10px;
+  }
+
+  .message {
+    max-width: 95%;
+  }
+
+  .main {
+    padding-left: 12px;
+    padding-right: 12px;
   }
 }
