@@ -81,6 +81,7 @@
     }
     .composer button.primary { background: #b51c1c; border-color: #b51c1c; min-width: 75px; }
     .composer button.recording { background: #e00000; border-color: #ff5555; animation: pulse 1s infinite; }
+    .composer button.read-disabled { opacity: .4; }
     @keyframes pulse { 50% { box-shadow: 0 0 0 5px #ff333344; } }
     .attachment-preview { position: relative; width: 100%; padding: 5px; }
     .attachment-preview img { max-width: 180px; max-height: 150px; border-radius: 10px; object-fit: contain; }
@@ -179,7 +180,8 @@
         <input id="imageInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
         <button id="cameraButton" type="button" title="Chụp ảnh hoặc chọn ảnh">📷 ẢNH</button>
         <button id="recordButton" type="button" title="Ghi âm câu hỏi">🎙 MIC</button>
-        <button id="speakButton" type="button" title="Bật hoặc tắt đọc câu trả lời">🔊 ĐỌC</button>
+        <button id="speakButton" type="button" title="Bật hoặc tắt tự động đọc">🔁 TỰ ĐỌC: TẮT</button>
+        <button id="readLastButton" type="button" title="Đọc lại câu trả lời gần nhất" disabled class="read-disabled">🔊 ĐỌC LẠI</button>
         <button id="sendButton" class="primary" type="submit">GỬI ↑</button>
         <div id="toolStatus" class="tool-status" aria-live="polite"></div>
       </form>
