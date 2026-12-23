@@ -290,13 +290,28 @@
 
       <form id="chatForm" class="composer">
         <textarea id="messageInput" placeholder="Nhắn tin với CART3R..." rows="1" maxlength="12000" required></textarea>
+       <input
+  id="imageInput"
+  type="file"
+  accept="image/*"
+  capture="environment"
+  hidden
+>
 
+<button
+  id="cameraButton"
+  type="button"
+  onclick="document.getElementById('imageInput').click()"
+>
+  📷 MỞ CAMERA
+</button>
         <input id="imageInput" type="file" accept="image/*" capture="environment" hidden>
         <button id="cameraButton" type="button" title="Chụp ảnh hoặc chọn ảnh">📷 ẢNH</button>
         <button id="recordButton" type="button" title="Ghi âm câu hỏi">🎙 MIC</button>
         <button id="speakButton" type="button" title="Bật hoặc tắt tự động đọc">🔁 TỰ ĐỌC: TẮT</button>
         <button id="readLastButton" type="button" title="Đọc lại câu trả lời gần nhất" disabled class="read-disabled">🔊 ĐỌC LẠI</button>
         <button id="sendButton" class="primary" type="submit">GỬI ↑</button>
+      
         <div id="toolStatus" class="tool-status" aria-live="polite"></div>
       </form>
     </div>
