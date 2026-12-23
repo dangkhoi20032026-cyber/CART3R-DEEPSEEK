@@ -32,6 +32,8 @@ const recordButton = $("#recordButton");
 const speakButton = $("#speakButton");
 const toolStatus = $("#toolStatus");
 
+const readLastButton = $("#readLastButton");
+
 let ownerAuthenticated = false;
 let messages = [];
 let sending = false;
@@ -43,9 +45,10 @@ let selectedImage = null;
 let mediaRecorder = null;
 let audioChunks = [];
 let recording = false;
-let autoSpeak = false;
 
-/* LIBRARIES */
+let autoSpeak = false;
+let latestAssistantText = "";
+let speechVoices = [];
 
 function loadScript(src) {
   if (libraryLoaders.has(src)) return libraryLoaders.get(src);
@@ -98,8 +101,6 @@ async function loadLibraries() {
   }
 }
 
-/* MATH */
-
 function normalizeMathSource(source) {
   let text = String(source ?? "");
 
@@ -140,6 +141,7 @@ function protectMath(source) {
 function restoreMath(html, formulas) {
   return html.replace(/CART3RMATHTOKEN(\d+)END/g, (match, index) => {
     const formula = formulas[Number(index)];
+
     return formula === undefined
       ? match
       : formula.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -154,12 +156,14 @@ async function renderAssistantMessage(element, content) {
     if (!element.isConnected) return;
 
     const protectedResult = protectMath(source);
+
     const markdownHTML = window.marked.parse(protectedResult.text, {
       gfm: true,
       breaks: true
     });
 
     const restoredHTML = restoreMath(markdownHTML, protectedResult.formulas);
+
     const safeHTML = window.DOMPurify.sanitize(restoredHTML, {
       USE_PROFILES: { html: true }
     });
@@ -200,13 +204,17 @@ function setOwnerStatus(authenticated) {
   const title = welcome.querySelector("h1");
   const description = welcome.querySelector("p");
 
-  if (title) title.innerHTML = authenticated
-    ? "CART3R<span>.JAILBREAK</span>"
-    : "CART3R<span>.AI</span>";
+  if (title) {
+    title.innerHTML = authenticated
+      ? "CART3R<span>.JAILBREAK</span>"
+      : "CART3R<span>.AI</span>";
+  }
 
-  if (description) description.textContent = authenticated
-    ? "OWNER MODE • ADVANCED AI SYSTEM"
-    : "Your personal AI assistant";
+  if (description) {
+    description.textContent = authenticated
+      ? "OWNER MODE • ADVANCED AI SYSTEM"
+      : "Your personal AI assistant";
+  }
 
   if (authenticated) {
     loadDashboard();
@@ -244,6 +252,19 @@ function addMessage(role, content, imageUrl = null) {
   chatMessages.appendChild(element);
   element.scrollIntoView({ behavior: "smooth", block: "end" });
   return element;
+}
+
+function clearChat() {
+  messages = [];
+  latestAssistantText = "";
+  chatMessages.replaceChildren();
+  welcome.classList.remove("hidden");
+
+  if (readLastButton) readLastButton.disabled = true;
+
+  if ("speechSynthesis" in window) {
+    speechSynthesis.cancel();
+  }
 }
 
 /* IMAGE */
@@ -327,11 +348,9 @@ async function sendMessage(text, imageData = null) {
   cameraButton.disabled = true;
 
   const cleanText = text.trim() || "Hãy đọc nội dung trong ảnh và giải thích chi tiết.";
-  const imageForDisplay = imageData;
 
   messages.push({ role: "user", content: cleanText });
-
-  addMessage("user", cleanText, imageForDisplay);
+  addMessage("user", cleanText, imageData);
 
   const loading = addMessage("assistant", "CART3R đang phân tích...");
 
@@ -352,16 +371,25 @@ async function sendMessage(text, imageData = null) {
       throw new Error(data.error || "Không thể gửi tin nhắn.");
     }
 
-    messages.push({ role: "assistant", content: data.reply });
+    const reply = String(data.reply ?? "");
+
+    messages.push({ role: "assistant", content: reply });
+    latestAssistantText = reply;
+
+    if (readLastButton) {
+      readLastButton.disabled = !reply.trim();
+    }
 
     loading.classList.toggle(
       "owner-reply",
       data.role === "OWNER" && ownerAuthenticated
     );
 
-    await renderAssistantMessage(loading, data.reply);
+    await renderAssistantMessage(loading, reply);
 
-    if (autoSpeak) speakText(data.reply);
+    if (autoSpeak) {
+      speakText(reply);
+    }
 
   } catch (error) {
     loading.textContent = "Lỗi: " + error.message;
@@ -400,7 +428,7 @@ messageInput.addEventListener("keydown", event => {
   }
 });
 
-/* AUDIO RECORDING */
+/* MICROPHONE */
 
 function getSupportedAudioType() {
   if (!window.MediaRecorder) return "";
@@ -448,6 +476,7 @@ recordButton.addEventListener("click", async () => {
       recording = false;
       recordButton.classList.remove("recording");
       recordButton.textContent = "🎙 MIC";
+
       stream.getTracks().forEach(track => track.stop());
 
       const blob = new Blob(audioChunks, {
@@ -505,6 +534,7 @@ async function transcribeAudio(blob) {
     messageInput.value = data.text.trim();
     messageInput.focus();
     toolStatus.textContent = "Đã nhận dạng giọng nói. Kiểm tra câu chữ rồi nhấn GỬI.";
+
   } catch (error) {
     toolStatus.textContent = error.message;
   } finally {
@@ -514,44 +544,128 @@ async function transcribeAudio(blob) {
 
 /* TEXT TO SPEECH */
 
+function loadSpeechVoices() {
+  if (!speechSupported) return;
+
+  speechVoices = speechSynthesis.getVoices();
+}
+
+if (speechSupported) {
+  loadSpeechVoices();
+
+  speechSynthesis.addEventListener(
+    "voiceschanged",
+    loadSpeechVoices
+  );
+}
+
+function cleanTextForSpeech(text) {
+  let clean = String(text ?? "");
+
+  clean = clean.replace(/```[\s\S]*?```/g, "Có đoạn mã được đính kèm.");
+  clean = clean.replace(/`([^`]+)`/g, "$1");
+
+  clean = clean.replace(/\\\[[\s\S]*?\\\]/g, "Công thức toán.");
+  clean = clean.replace(/\\\([\s\S]*?\\\)/g, "Công thức toán.");
+  clean = clean.replace(/\$\$[\s\S]*?\$\$/g, "Công thức toán.");
+  clean = clean.replace(/\$[^$\n]+\$/g, "Công thức toán.");
+
+  clean = clean.replace(/https?:\/\/\S+/g, "đường dẫn liên kết");
+  clean = clean.replace(/!\[([^\]]*)\]\([^)]+\)/g, "Hình ảnh.");
+  clean = clean.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+
+  clean = clean.replace(/^#{1,6}\s*/gm, "");
+  clean = clean.replace(/^\s*[-*+]\s+/gm, "");
+  clean = clean.replace(/^\s*\d+\.\s+/gm, "");
+
+  clean = clean.replace(/[*_~#>|]/g, " ");
+  clean = clean.replace(/\n{2,}/g, ". ");
+  clean = clean.replace(/\s{2,}/g, " ");
+
+  return clean.trim().slice(0, 5000);
+}
+
 function speakText(text) {
-  if (!("speechSynthesis" in window)) {
+  if (!speechSupported) {
     toolStatus.textContent = "Thiết bị không hỗ trợ đọc văn bản.";
     return;
   }
 
-  window.speechSynthesis.cancel();
+  const cleanText = cleanTextForSpeech(text);
 
-  const cleanText = String(text)
-    .replace(/```[\s\S]*?```/g, "Đoạn mã.")
-    .replace(/\\\[[\s\S]*?\\\]/g, "Công thức toán.")
-    .replace(/\\\([\s\S]*?\\\)/g, "Công thức toán.")
-    .replace(/[#*_`]/g, " ")
-    .slice(0, 5000);
+  if (!cleanText) {
+    toolStatus.textContent = "Không có nội dung để đọc.";
+    return;
+  }
+
+  speechSynthesis.cancel();
 
   const utterance = new SpeechSynthesisUtterance(cleanText);
-  utterance.lang = "vi-VN";
-  utterance.rate = 1;
-  utterance.pitch = 1;
 
-  const voices = speechSynthesis.getVoices();
-  const vietnameseVoice = voices.find(voice =>
+  utterance.lang = "vi-VN";
+  utterance.rate = 0.95;
+  utterance.pitch = 1;
+  utterance.volume = 1;
+
+  loadSpeechVoices();
+
+  const vietnameseVoice = speechVoices.find(voice =>
     voice.lang.toLowerCase().startsWith("vi")
   );
 
-  if (vietnameseVoice) utterance.voice = vietnameseVoice;
+  if (vietnameseVoice) {
+    utterance.voice = vietnameseVoice;
+  }
+
+  utterance.onstart = () => {
+    toolStatus.textContent = "🔊 CART3R đang đọc câu trả lời...";
+  };
+
+  utterance.onend = () => {
+    toolStatus.textContent = "Đã đọc xong câu trả lời.";
+  };
+
+  utterance.onerror = event => {
+    if (event.error !== "canceled" && event.error !== "interrupted") {
+      toolStatus.textContent = "Không thể phát giọng nói trên thiết bị.";
+    }
+  };
 
   speechSynthesis.speak(utterance);
 }
 
+/* READ LAST ANSWER */
+
+if (readLastButton) {
+  readLastButton.disabled = true;
+
+  readLastButton.addEventListener("click", () => {
+    if (!latestAssistantText) {
+      toolStatus.textContent = "Chưa có câu trả lời để đọc.";
+      return;
+    }
+
+    speakText(latestAssistantText);
+  });
+}
+
+/* AUTO SPEAK */
+
 speakButton.addEventListener("click", () => {
   autoSpeak = !autoSpeak;
-  speakButton.textContent = autoSpeak ? "🔊 TỰ ĐỌC: BẬT" : "🔊 ĐỌC";
+
+  speakButton.textContent = autoSpeak
+    ? "🔁 TỰ ĐỌC: BẬT"
+    : "🔁 TỰ ĐỌC: TẮT";
 
   if (autoSpeak) {
     toolStatus.textContent = "Đã bật tự động đọc câu trả lời.";
+
+    if (latestAssistantText) {
+      speakText(latestAssistantText);
+    }
   } else {
-    window.speechSynthesis?.cancel();
+    if (speechSupported) speechSynthesis.cancel();
     toolStatus.textContent = "Đã tắt tự động đọc.";
   }
 });
@@ -563,6 +677,7 @@ async function checkOwner() {
     const response = await fetch("/api/owner/status", {
       credentials: "same-origin"
     });
+
     setOwnerStatus(response.ok);
   } catch {
     setOwnerStatus(false);
@@ -574,6 +689,7 @@ async function checkOwner() {
 function formatUptime(seconds) {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
+
   return `${hours} giờ ${minutes} phút`;
 }
 
@@ -591,7 +707,10 @@ async function loadDashboard() {
     }
 
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Không tải được bảng điều khiển.");
+
+    if (!response.ok) {
+      throw new Error(data.error || "Không tải được bảng điều khiển.");
+    }
 
     chatState.checked = data.settings.chatEnabled;
 
@@ -612,7 +731,7 @@ async function loadDashboard() {
   }
 }
 
-/* SAVE OWNER SETTINGS */
+/* SAVE SETTINGS */
 
 async function saveSettings() {
   if (!ownerAuthenticated) return;
@@ -632,10 +751,14 @@ async function saveSettings() {
     });
 
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Không thể lưu cài đặt.");
+
+    if (!response.ok) {
+      throw new Error(data.error || "Không thể lưu cài đặt.");
+    }
 
     settingsMessage.textContent = "Đã lưu cài đặt thành công.";
     await loadDashboard();
+
   } catch (error) {
     settingsMessage.textContent = error.message;
   } finally {
@@ -655,15 +778,17 @@ ownerButton.addEventListener("click", async () => {
         credentials: "same-origin"
       });
 
-      if (!response.ok) throw new Error("Đăng xuất thất bại.");
+      if (!response.ok) {
+        throw new Error("Đăng xuất thất bại.");
+      }
 
       setOwnerStatus(false);
-      messages = [];
-      chatMessages.replaceChildren();
-      welcome.classList.remove("hidden");
+      clearChat();
+
     } catch (error) {
       alert(error.message);
     }
+
     return;
   }
 
@@ -691,18 +816,23 @@ ownerForm.addEventListener("submit", async event => {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: ownerPassword.value })
+      body: JSON.stringify({
+        password: ownerPassword.value
+      })
     });
 
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Đăng nhập thất bại.");
+
+    if (!response.ok) {
+      throw new Error(data.error || "Đăng nhập thất bại.");
+    }
 
     ownerModal.classList.add("hidden");
     ownerPassword.value = "";
-    messages = [];
-    chatMessages.replaceChildren();
-    welcome.classList.remove("hidden");
+
+    clearChat();
     setOwnerStatus(true);
+
   } catch (error) {
     ownerError.textContent = error.message;
   }
@@ -721,6 +851,10 @@ document.querySelectorAll(".suggestion").forEach(button => {
 
 setOwnerStatus(false);
 checkOwner();
+
+if (readLastButton) {
+  readLastButton.disabled = true;
+}
 
 loadLibraries().catch(error => {
   console.error("CART3R libraries:", error);
