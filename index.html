@@ -5,204 +5,858 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#080808">
   <meta name="description" content="CART3R AI - Your intelligent assistant">
+
   <title>CART3R | AI Assistant</title>
+
   <link rel="stylesheet" href="/styles.css">
 
   <style>
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
+
     body {
-      margin: 0; min-height: 100vh;
-      background: radial-gradient(ellipse at 50% 20%,#40101033,transparent 55%),#080808;
-      color: #f5f5f5; font-family: Inter,Arial,sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse at 50% 20%, #40101033, transparent 55%),
+        #080808;
+      color: #f5f5f5;
+      font-family: Inter, Arial, sans-serif;
     }
-    button { cursor: pointer; }
-    button:disabled { opacity: .5; cursor: not-allowed; }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
+    }
+
     .topbar {
-      position: sticky; top: 0; z-index: 5; height: 72px;
-      padding: 0 5%; display: flex; align-items: center;
-      justify-content: space-between; background: #090909ef;
-      backdrop-filter: blur(16px); border-bottom: 1px solid #ffffff12;
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      height: 72px;
+      padding: 0 5%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #090909ef;
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid #ffffff12;
     }
-    .brand { display: flex; align-items: center; gap: 11px; font-size: 20px; font-weight: 900; letter-spacing: 2px; }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: 2px;
+    }
+
     .brand-icon {
-      width: 39px; height: 39px; display: grid; place-items: center;
-      border: 1px solid #e32b2b; border-radius: 11px;
-      color: #ff4242; background: #b3131318;
+      width: 39px;
+      height: 39px;
+      display: grid;
+      place-items: center;
+      border: 1px solid #e32b2b;
+      border-radius: 11px;
+      color: #ff4242;
+      background: #b3131318;
     }
-    .brand span,.welcome h1 span { color: #f12c2c; }
-    .header-actions { display: flex; align-items: center; gap: 12px; }
-    .role-badge { font-size: 11px; letter-spacing: 1px; padding: 8px 12px; border: 1px solid #393939; border-radius: 30px; color: #aaa; background: #151515; }
-    .role-badge.owner { color: #ff5555; border-color: #a51c1c; }
+
+    .brand span,
+    .welcome h1 span {
+      color: #f12c2c;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .role-badge {
+      font-size: 11px;
+      letter-spacing: 1px;
+      padding: 8px 12px;
+      border: 1px solid #393939;
+      border-radius: 30px;
+      color: #aaa;
+      background: #151515;
+    }
+
+    .role-badge.owner {
+      color: #ff5555;
+      border-color: #a51c1c;
+    }
+
     .owner-button {
-      border: 1px solid #a91c1c; background: #a91c1c; color: white;
-      padding: 11px 16px; border-radius: 9px; font-size: 11px; letter-spacing: 1px;
+      border: 1px solid #a91c1c;
+      background: #a91c1c;
+      color: white;
+      padding: 11px 16px;
+      border-radius: 9px;
+      font-size: 11px;
+      letter-spacing: 1px;
     }
-    .main { width: min(900px,100%); min-height: calc(100vh - 72px); margin: auto; padding: 35px 20px 20px; display: flex; flex-direction: column; }
-    .welcome { margin: auto 0; text-align: center; padding: 45px 10px; }
+
+    .main {
+      width: min(900px, 100%);
+      min-height: calc(100vh - 72px);
+      margin: auto;
+      padding: 35px 20px 20px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .welcome {
+      margin: auto 0;
+      text-align: center;
+      padding: 45px 10px;
+    }
+
     .logo {
-      width: 95px; height: 95px; margin: 0 auto 25px; display: grid;
-      place-items: center; border-radius: 25px; border: 1px solid #ed3030;
-      color: #ff4545; font-size: 38px; font-weight: 900;
-      background: linear-gradient(145deg,#291010,#0b0b0b);
+      width: 95px;
+      height: 95px;
+      margin: 0 auto 25px;
+      display: grid;
+      place-items: center;
+      border-radius: 25px;
+      border: 1px solid #ed3030;
+      color: #ff4545;
+      font-size: 38px;
+      font-weight: 900;
+      background: linear-gradient(145deg, #291010, #0b0b0b);
     }
-    .welcome h1 { font-size: clamp(27px,6vw,43px); letter-spacing: 3px; margin: 0 0 12px; font-weight: 900; }
-    .welcome p { color: #929292; font-size: 14px; line-height: 1.7; }
-    .status { display: inline-flex; align-items: center; gap: 8px; margin-top: 18px; padding: 9px 15px; border: 1px solid #263d2d; border-radius: 30px; background: #102017; color: #70d78b; font-size: 11px; letter-spacing: 1px; }
-    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #48d875; }
-    .suggestions { display: flex; justify-content: center; flex-wrap: wrap; gap: 9px; margin-top: 30px; }
-    .suggestion { padding: 11px 15px; color: #c8c8c8; border: 1px solid #303030; border-radius: 10px; background: #151515; font-size: 12px; }
-    .messages { flex: 1; display: flex; flex-direction: column; gap: 18px; padding: 20px 0 30px; }
-    .message { max-width: 94%; padding: 15px 18px; border-radius: 15px; line-height: 1.7; font-size: 14px; overflow-wrap: anywhere; }
-    .message.user { align-self: flex-end; background: linear-gradient(135deg,#a91c1c,#731414); border: 1px solid #d62c2c55; white-space: pre-wrap; }
-    .message.assistant { align-self: flex-start; background: #171717; border: 1px solid #303030; }
-    .message.assistant p { margin: 0 0 12px; }
-    .message.assistant p:last-child { margin-bottom: 0; }
-    .message.assistant pre { overflow-x: auto; padding: 12px; background: #090909; border-radius: 9px; }
-    .message.assistant code { overflow-wrap: anywhere; }
-    .message.assistant table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
-    .message.assistant th,.message.assistant td { border: 1px solid #444; padding: 7px; }
-    .message.assistant img { max-width: 100%; border-radius: 9px; }
-    .message.assistant .katex-display { overflow-x: auto; overflow-y: hidden; padding: 8px 0; }
-    .message-image { display: block; max-width: 260px; width: 100%; border-radius: 10px; margin-bottom: 9px; }
-    .composer-wrap { position: sticky; bottom: 0; padding: 8px 0 0; background: #080808; }
-    .composer {
-      display: flex; align-items: flex-end; gap: 9px; flex-wrap: wrap;
-      padding: 12px; background: #141414; border: 1px solid #393939; border-radius: 17px;
+
+    .welcome h1 {
+      font-size: clamp(27px, 6vw, 43px);
+      letter-spacing: 3px;
+      margin: 0 0 12px;
+      font-weight: 900;
     }
-    .composer textarea {
-      flex: 1 1 100%; min-width: 0; max-height: 180px; resize: vertical;
-      border: none; outline: none; background: transparent; color: white;
-      padding: 9px; font: inherit; font-size: 14px;
+
+    .welcome p {
+      color: #929292;
+      font-size: 14px;
+      line-height: 1.7;
     }
-    .composer button {
-      min-width: 43px; padding: 12px 13px; color: white;
-      background: #242424; border: 1px solid #444; border-radius: 10px;
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 18px;
+      padding: 9px 15px;
+      border: 1px solid #263d2d;
+      border-radius: 30px;
+      background: #102017;
+      color: #70d78b;
+      font-size: 11px;
+      letter-spacing: 1px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #48d875;
+    }
+
+    .suggestions {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin-top: 30px;
+    }
+
+    .suggestion {
+      padding: 11px 15px;
+      color: #c8c8c8;
+      border: 1px solid #303030;
+      border-radius: 10px;
+      background: #151515;
       font-size: 12px;
     }
-    .composer button.primary { background: #b51c1c; border-color: #b51c1c; min-width: 75px; }
-    .composer button.recording { background: #e00000; border-color: #ff5555; animation: pulse 1s infinite; }
-    .composer button.read-disabled { opacity: .4; }
-    @keyframes pulse { 50% { box-shadow: 0 0 0 5px #ff333344; } }
-    .attachment-preview { position: relative; width: 100%; padding: 5px; }
-    .attachment-preview img { max-width: 180px; max-height: 150px; border-radius: 10px; object-fit: contain; }
-    .remove-image {
-      position: absolute; top: 0; left: 165px; width: 28px; height: 28px;
-      border: 0; border-radius: 50%; background: #a91c1c; color: white;
+
+    .messages {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding: 20px 0 30px;
     }
-    .tool-status { width: 100%; min-height: 18px; color: #aaa; font-size: 11px; padding: 0 5px; }
-    .disclaimer { margin: 13px 0 0; text-align: center; color: #656565; font-size: 11px; }
-    .modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: #000d; }
-    .hidden { display: none !important; }
-    .modal-card { position: relative; width: min(370px,100%); padding: 30px; border: 1px solid #a91c1c; border-radius: 18px; background: #141414; }
-    .modal-card h2 { color: #ff3c3c; letter-spacing: 2px; }
-    .modal-card p { color: #929292; font-size: 13px; }
-    .close-button { position: absolute; top: 12px; right: 15px; color: white; background: transparent; border: 0; font-size: 26px; }
-    .modal-card form { display: flex; flex-direction: column; gap: 13px; margin-top: 22px; }
-    .modal-card input { width: 100%; padding: 14px; color: white; background: #090909; border: 1px solid #3b3b3b; border-radius: 9px; }
-    .modal-card form button,.admin-save { padding: 13px 18px; color: white; background: #b51c1c; border: 0; border-radius: 11px; font-size: 12px; }
-    .error { color: #ff5656 !important; }
-    .admin-panel { margin: 0 0 24px; padding: 20px; border: 1px solid #8f2020; border-radius: 15px; background: #151010; }
-    .admin-panel h2 { margin: 0 0 16px; color: #ff4b4b; font-size: 17px; letter-spacing: 2px; }
-    .stats-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; margin-bottom: 18px; }
-    .stat { padding: 13px; background: #090909; border: 1px solid #333; border-radius: 10px; }
-    .stat small { display: block; color: #999; font-size: 11px; margin-bottom: 7px; }
-    .stat strong { font-size: 20px; color: #fff; }
-    .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #333; }
-    .setting-row label { font-size: 13px; }
-    .admin-panel textarea { width: 100%; min-height: 145px; margin: 10px 0; padding: 12px; color: #eee; background: #080808; border: 1px solid #444; border-radius: 9px; resize: vertical; font: 13px/1.5 monospace; }
-    .admin-save { width: 100%; }
-    .admin-note { min-height: 18px; color: #aaa; font-size: 12px; }
-    @media(max-width:520px) {
-      .topbar { height: 64px; padding: 0 12px; }
-      .brand { font-size: 16px; gap: 7px; }
-      .header-actions { gap: 7px; }
-      .owner-button { padding: 10px; font-size: 10px; }
-      .role-badge { padding: 7px 9px; font-size: 9px; }
-      .main { min-height: calc(100vh - 64px); padding: 20px 13px 15px; }
-      .welcome { padding: 30px 0; }
-      .stats-grid { grid-template-columns: 1fr 1fr; }
-      .composer { gap: 6px; }
-      .composer button { padding: 11px 10px; }
+
+    .message {
+      max-width: 94%;
+      padding: 15px 18px;
+      border-radius: 15px;
+      line-height: 1.7;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+
+    .message.user {
+      align-self: flex-end;
+      background: linear-gradient(135deg, #a91c1c, #731414);
+      border: 1px solid #d62c2c55;
+      white-space: pre-wrap;
+    }
+
+    .message.assistant {
+      align-self: flex-start;
+      background: #171717;
+      border: 1px solid #303030;
+    }
+
+    .message.assistant p {
+      margin: 0 0 12px;
+    }
+
+    .message.assistant p:last-child {
+      margin-bottom: 0;
+    }
+
+    .message.assistant pre {
+      overflow-x: auto;
+      padding: 12px;
+      background: #090909;
+      border-radius: 9px;
+    }
+
+    .message.assistant code {
+      overflow-wrap: anywhere;
+    }
+
+    .message.assistant table {
+      display: block;
+      max-width: 100%;
+      overflow-x: auto;
+      border-collapse: collapse;
+    }
+
+    .message.assistant th,
+    .message.assistant td {
+      border: 1px solid #444;
+      padding: 7px;
+    }
+
+    .message.assistant img {
+      max-width: 100%;
+      border-radius: 9px;
+    }
+
+    .message.assistant .katex-display {
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: 8px 0;
+    }
+
+    .message-image {
+      display: block;
+      max-width: 260px;
+      width: 100%;
+      border-radius: 10px;
+      margin-bottom: 9px;
+    }
+
+    .composer-wrap {
+      position: sticky;
+      bottom: 0;
+      padding: 8px 0 0;
+      background: #080808;
+    }
+
+    .composer {
+      display: flex;
+      align-items: flex-end;
+      gap: 9px;
+      flex-wrap: wrap;
+      padding: 12px;
+      background: #141414;
+      border: 1px solid #393939;
+      border-radius: 17px;
+    }
+
+    .composer textarea {
+      flex: 1 1 100%;
+      min-width: 0;
+      max-height: 180px;
+      resize: vertical;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: white;
+      padding: 9px;
+      font: inherit;
+      font-size: 14px;
+    }
+
+    .composer button {
+      min-width: 43px;
+      padding: 12px 13px;
+      color: white;
+      background: #242424;
+      border: 1px solid #444;
+      border-radius: 10px;
+      font-size: 12px;
+    }
+
+    .composer button.primary {
+      background: #b51c1c;
+      border-color: #b51c1c;
+      min-width: 75px;
+    }
+
+    .composer button.recording {
+      background: #e00000;
+      border-color: #ff5555;
+      animation: pulse 1s infinite;
+    }
+
+    .composer button.read-last {
+      border-color: #a91c1c;
+      color: #ff6666;
+    }
+
+    .composer button.auto-speak {
+      border-color: #555;
+    }
+
+    .composer button.auto-speak.active {
+      background: #401010;
+      border-color: #e32b2b;
+      color: #ff7777;
+    }
+
+    @keyframes pulse {
+      50% {
+        box-shadow: 0 0 0 5px #ff333344;
+      }
+    }
+
+    .attachment-preview {
+      position: relative;
+      width: 100%;
+      padding: 5px;
+    }
+
+    .attachment-preview img {
+      max-width: 180px;
+      max-height: 150px;
+      border-radius: 10px;
+      object-fit: contain;
+    }
+
+    .remove-image {
+      position: absolute;
+      top: 0;
+      left: 165px;
+      width: 28px;
+      height: 28px;
+      border: 0;
+      border-radius: 50%;
+      background: #a91c1c;
+      color: white;
+    }
+
+    .tool-status {
+      width: 100%;
+      min-height: 18px;
+      color: #aaa;
+      font-size: 11px;
+      padding: 0 5px;
+    }
+
+    .disclaimer {
+      margin: 13px 0 0;
+      text-align: center;
+      color: #656565;
+      font-size: 11px;
+    }
+
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      background: #000d;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .modal-card {
+      position: relative;
+      width: min(370px, 100%);
+      padding: 30px;
+      border: 1px solid #a91c1c;
+      border-radius: 18px;
+      background: #141414;
+    }
+
+    .modal-card h2 {
+      color: #ff3c3c;
+      letter-spacing: 2px;
+    }
+
+    .modal-card p {
+      color: #929292;
+      font-size: 13px;
+    }
+
+    .close-button {
+      position: absolute;
+      top: 12px;
+      right: 15px;
+      color: white;
+      background: transparent;
+      border: 0;
+      font-size: 26px;
+    }
+
+    .modal-card form {
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      margin-top: 22px;
+    }
+
+    .modal-card input {
+      width: 100%;
+      padding: 14px;
+      color: white;
+      background: #090909;
+      border: 1px solid #3b3b3b;
+      border-radius: 9px;
+    }
+
+    .modal-card form button,
+    .admin-save {
+      padding: 13px 18px;
+      color: white;
+      background: #b51c1c;
+      border: 0;
+      border-radius: 11px;
+      font-size: 12px;
+    }
+
+    .error {
+      color: #ff5656 !important;
+    }
+
+    .admin-panel {
+      margin: 0 0 24px;
+      padding: 20px;
+      border: 1px solid #8f2020;
+      border-radius: 15px;
+      background: #151010;
+    }
+
+    .admin-panel h2 {
+      margin: 0 0 16px;
+      color: #ff4b4b;
+      font-size: 17px;
+      letter-spacing: 2px;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .stat {
+      padding: 13px;
+      background: #090909;
+      border: 1px solid #333;
+      border-radius: 10px;
+    }
+
+    .stat small {
+      display: block;
+      color: #999;
+      font-size: 11px;
+      margin-bottom: 7px;
+    }
+
+    .stat strong {
+      font-size: 20px;
+      color: #fff;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 0;
+      border-top: 1px solid #333;
+    }
+
+    .setting-row label {
+      font-size: 13px;
+    }
+
+    .admin-panel textarea {
+      width: 100%;
+      min-height: 145px;
+      margin: 10px 0;
+      padding: 12px;
+      color: #eee;
+      background: #080808;
+      border: 1px solid #444;
+      border-radius: 9px;
+      resize: vertical;
+      font: 13px/1.5 monospace;
+    }
+
+    .admin-save {
+      width: 100%;
+    }
+
+    .admin-note {
+      min-height: 18px;
+      color: #aaa;
+      font-size: 12px;
+    }
+
+    @media(max-width: 520px) {
+      .topbar {
+        height: 64px;
+        padding: 0 12px;
+      }
+
+      .brand {
+        font-size: 16px;
+        gap: 7px;
+      }
+
+      .header-actions {
+        gap: 7px;
+      }
+
+      .owner-button {
+        padding: 10px;
+        font-size: 10px;
+      }
+
+      .role-badge {
+        padding: 7px 9px;
+        font-size: 9px;
+      }
+
+      .main {
+        min-height: calc(100vh - 64px);
+        padding: 20px 13px 15px;
+      }
+
+      .welcome {
+        padding: 30px 0;
+      }
+
+      .stats-grid {
+        grid-template-columns: 1fr 1fr;
+      }
+
+      .composer {
+        gap: 6px;
+      }
+
+      .composer button {
+        padding: 11px 9px;
+        font-size: 11px;
+      }
     }
   </style>
 </head>
 
 <body>
+
   <header class="topbar">
-    <div class="brand"><div class="brand-icon">C3</div>CART3R<span>.AI</span></div>
+    <div class="brand">
+      <div class="brand-icon">C3</div>
+      CART3R<span>.AI</span>
+    </div>
+
     <div class="header-actions">
       <span id="roleBadge" class="role-badge">USER</span>
-      <button id="ownerButton" class="owner-button" type="button">OWNER LOGIN</button>
+      <button id="ownerButton" class="owner-button" type="button">
+        OWNER LOGIN
+      </button>
     </div>
   </header>
 
   <main class="main">
+
+    <!-- OWNER PANEL -->
+
     <section id="ownerPanel" class="admin-panel hidden">
+
       <h2>OWNER CONTROL CENTER</h2>
+
       <div class="stats-grid">
-        <div class="stat"><small>TỔNG LƯỢT CHAT</small><strong id="messageCount">0</strong></div>
-        <div class="stat"><small>AI TRẢ LỜI THÀNH CÔNG</small><strong id="replyCount">0</strong></div>
-        <div class="stat"><small>THỜI GIAN HOẠT ĐỘNG</small><strong id="uptimeValue">0 giờ 0 phút</strong></div>
+
+        <div class="stat">
+          <small>TỔNG LƯỢT CHAT</small>
+          <strong id="messageCount">0</strong>
+        </div>
+
+        <div class="stat">
+          <small>AI TRẢ LỜI THÀNH CÔNG</small>
+          <strong id="replyCount">0</strong>
+        </div>
+
+        <div class="stat">
+          <small>THỜI GIAN HOẠT ĐỘNG</small>
+          <strong id="uptimeValue">0 giờ 0 phút</strong>
+        </div>
+
       </div>
+
       <div class="setting-row">
         <label for="chatState">Cho phép USER nhắn tin</label>
         <input id="chatState" type="checkbox" checked>
       </div>
-      <label for="systemPromptInput">SYSTEM PROMPT — Quy tắc và tính cách AI</label>
-      <textarea id="systemPromptInput" maxlength="8000" spellcheck="false"></textarea>
-      <button id="saveSettingsButton" class="admin-save" type="button">LƯU CÀI ĐẶT</button>
-      <p id="settingsMessage" class="admin-note" aria-live="polite"></p>
+
+      <label for="systemPromptInput">
+        SYSTEM PROMPT — Quy tắc và tính cách AI
+      </label>
+
+      <textarea
+        id="systemPromptInput"
+        maxlength="8000"
+        spellcheck="false"
+      ></textarea>
+
+      <button
+        id="saveSettingsButton"
+        class="admin-save"
+        type="button"
+      >
+        LƯU CÀI ĐẶT
+      </button>
+
+      <p
+        id="settingsMessage"
+        class="admin-note"
+        aria-live="polite"
+      ></p>
+
     </section>
+
+    <!-- WELCOME -->
 
     <section class="welcome" id="welcome">
+
       <div class="logo">C3</div>
+
       <h1>CART3R<span>.JAILBREAK</span></h1>
-      <p>YOUR AI. YOUR INTELLIGENCE.<br>Trợ lý AI thế hệ mới, luôn sẵn sàng hỗ trợ bạn.</p>
-      <div class="status"><span class="status-dot"></span>SYSTEM ONLINE</div>
-      <div class="suggestions">
-        <button class="suggestion" data-prompt="Xin chào CART3R!">✦ Chào hỏi</button>
-        <button class="suggestion" data-prompt="Viết cho tôi một đoạn code JavaScript.">&lt;/&gt; Viết code</button>
-        <button class="suggestion" data-prompt="Giải thích trí tuệ nhân tạo hoạt động như thế nào.">◈ Hỏi kiến thức</button>
+
+      <p>
+        YOUR AI. YOUR INTELLIGENCE.<br>
+        Trợ lý AI thế hệ mới, luôn sẵn sàng hỗ trợ bạn.
+      </p>
+
+      <div class="status">
+        <span class="status-dot"></span>
+        SYSTEM ONLINE
       </div>
+
+      <div class="suggestions">
+
+        <button
+          class="suggestion"
+          data-prompt="Xin chào CART3R!"
+          type="button"
+        >
+          ✦ Chào hỏi
+        </button>
+
+        <button
+          class="suggestion"
+          data-prompt="Viết cho tôi một đoạn code JavaScript."
+          type="button"
+        >
+          &lt;/&gt; Viết code
+        </button>
+
+        <button
+          class="suggestion"
+          data-prompt="Giải thích trí tuệ nhân tạo hoạt động như thế nào."
+          type="button"
+        >
+          ◈ Hỏi kiến thức
+        </button>
+
+      </div>
+
     </section>
 
-    <section id="chatMessages" class="messages"></section>
+    <!-- CHAT -->
+
+    <section
+      id="chatMessages"
+      class="messages"
+      aria-live="polite"
+    ></section>
+
+    <!-- COMPOSER -->
 
     <div class="composer-wrap">
+
       <div id="imagePreview" class="attachment-preview hidden">
-        <img id="previewImage" alt="Ảnh bài tập đã chọn">
-        <button id="removeImageButton" class="remove-image" type="button" aria-label="Bỏ ảnh">×</button>
+
+        <img
+          id="previewImage"
+          alt="Ảnh bài tập đã chọn"
+        >
+
+        <button
+          id="removeImageButton"
+          class="remove-image"
+          type="button"
+          aria-label="Bỏ ảnh"
+        >
+          ×
+        </button>
+
       </div>
 
       <form id="chatForm" class="composer">
-        <textarea id="messageInput" placeholder="Nhắn tin với CART3R..." rows="1" maxlength="12000" required></textarea>
 
-        <input id="imageInput" type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden>
-        <button id="cameraButton" type="button" title="Chụp ảnh hoặc chọn ảnh">📷 ẢNH</button>
-        <button id="recordButton" type="button" title="Ghi âm câu hỏi">🎙 MIC</button>
-        <button id="speakButton" type="button" title="Bật hoặc tắt tự động đọc">🔁 TỰ ĐỌC: TẮT</button>
-        <button id="readLastButton" type="button" title="Đọc lại câu trả lời gần nhất" disabled class="read-disabled">🔊 ĐỌC LẠI</button>
-        <button id="sendButton" class="primary" type="submit">GỬI ↑</button>
-        <div id="toolStatus" class="tool-status" aria-live="polite"></div>
+        <textarea
+          id="messageInput"
+          placeholder="Nhắn tin với CART3R..."
+          rows="1"
+          maxlength="12000"
+          required
+        ></textarea>
+
+        <input
+          id="imageInput"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          capture="environment"
+          hidden
+        >
+
+        <button
+          id="cameraButton"
+          type="button"
+          title="Chụp ảnh hoặc chọn ảnh"
+        >
+          📷 ẢNH
+        </button>
+
+        <button
+          id="recordButton"
+          type="button"
+          title="Ghi âm câu hỏi"
+        >
+          🎙 MIC
+        </button>
+
+        <button
+          id="readLastButton"
+          class="read-last"
+          type="button"
+          title="Đọc lại câu trả lời mới nhất"
+          disabled
+        >
+          🔊 ĐỌC LẠI
+        </button>
+
+        <button
+          id="speakButton"
+          class="auto-speak"
+          type="button"
+          title="Bật hoặc tắt tự động đọc"
+        >
+          🔁 TỰ ĐỌC: TẮT
+        </button>
+
+        <button
+          id="sendButton"
+          class="primary"
+          type="submit"
+        >
+          GỬI ↑
+        </button>
+
+        <div
+          id="toolStatus"
+          class="tool-status"
+          aria-live="polite"
+        ></div>
+
       </form>
+
     </div>
 
-    <p class="disclaimer">CART3R AI có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.</p>
+    <p class="disclaimer">
+      CART3R AI có thể mắc lỗi. Hãy kiểm tra thông tin quan trọng.
+    </p>
+
   </main>
 
+  <!-- OWNER LOGIN MODAL -->
+
   <div id="ownerModal" class="modal hidden">
+
     <div class="modal-card">
-      <button id="closeModal" class="close-button" type="button">×</button>
+
+      <button
+        id="closeModal"
+        class="close-button"
+        type="button"
+        aria-label="Đóng"
+      >
+        ×
+      </button>
+
       <h2>OWNER ACCESS</h2>
-      <p>Đăng nhập để xác thực quyền quản trị CART3R.</p>
+
+      <p>
+        Đăng nhập để xác thực quyền quản trị CART3R.
+      </p>
+
       <form id="ownerForm">
-        <input id="ownerPassword" type="password" placeholder="Nhập mật khẩu OWNER" autocomplete="current-password" required>
-        <button type="submit">AUTHENTICATE</button>
+
+        <input
+          id="ownerPassword"
+          type="password"
+          placeholder="Nhập mật khẩu OWNER"
+          autocomplete="current-password"
+          required
+        >
+
+        <button type="submit">
+          AUTHENTICATE
+        </button>
+
       </form>
-      <p id="ownerError" class="error" aria-live="polite"></p>
+
+      <p
+        id="ownerError"
+        class="error"
+        aria-live="polite"
+      ></p>
+
     </div>
+
   </div>
 
   <script src="/app.js" defer></script>
+
 </body>
 </html>
