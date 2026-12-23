@@ -28,6 +28,78 @@ let messages = [];
 let sending = false;
 let dashboardTimer = null;
 
+/* FORMAT CÔNG THỨC - ẨN MÃ LATEX */
+function formatAssistantText(value) {
+  let text = String(value ?? "");
+
+  // Xóa dấu mở/đóng công thức LaTeX
+  text = text
+    .replace(/\\\[((?:.|\n)*?)\\\]/g, "$1")
+    .replace(/\\\(((?:.|\n)*?)\\\)/g, "$1")
+    .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
+    .replace(/\$([^\n$]+)\$/g, "$1");
+
+  // Phân số đơn giản
+  text = text.replace(
+    /\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,
+    "$1/$2"
+  );
+
+  // Căn bậc hai
+  text = text.replace(
+    /\\sqrt\s*\{([^{}]*)\}/g,
+    "√($1)"
+  );
+
+  // Chữ trong công thức
+  text = text.replace(
+    /\\text\s*\{([^{}]*)\}/g,
+    "$1"
+  );
+
+  text = text.replace(
+    /\\(?:mathrm|mathbf|mathit)\s*\{([^{}]*)\}/g,
+    "$1"
+  );
+
+  // Các ký hiệu toán học
+  const symbols = [
+    [/\\times\b/g, "×"],
+    [/\\div\b/g, "÷"],
+    [/\\cdot\b/g, "·"],
+    [/\\pm\b/g, "±"],
+    [/\\leq\b|\\le\b/g, "≤"],
+    [/\\geq\b|\\ge\b/g, "≥"],
+    [/\\neq\b/g, "≠"],
+    [/\\approx\b/g, "≈"],
+    [/\\pi\b/g, "π"],
+    [/\\infty\b/g, "∞"],
+    [/\\rightarrow\b/g, "→"],
+    [/\\left\b|\\right\b/g, ""]
+  ];
+
+  for (const [pattern, replacement] of symbols) {
+    text = text.replace(pattern, replacement);
+  }
+
+  // Xóa các lệnh định dạng còn sót lại
+  text = text.replace(
+    /\\(?:quad|qquad|,|;|!|:)/g,
+    " "
+  );
+
+  // Bỏ dấu escape trước ngoặc nhọn
+  text = text.replace(/\\([{}])/g, "$1");
+
+  // Làm sạch khoảng trắng
+  text = text
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return text;
+}
+
 function setOwnerStatus(authenticated) {
   ownerAuthenticated = authenticated;
   roleBadge.textContent = authenticated ? "OWNER" : "USER";
@@ -48,10 +120,16 @@ function addMessage(role, content) {
 
   const element = document.createElement("div");
   element.className = `message ${role}`;
-  element.textContent = content;
+
+  element.textContent = role === "assistant"
+    ? formatAssistantText(content)
+    : content;
 
   chatMessages.appendChild(element);
-  element.scrollIntoView({ behavior: "smooth", block: "end" });
+  element.scrollIntoView({
+    behavior: "smooth",
+    block: "end"
+  });
 
   return element;
 }
@@ -81,7 +159,10 @@ async function sendMessage(text) {
 
   addMessage("user", text.trim());
 
-  const loading = addMessage("assistant", "CART3R đang suy nghĩ...");
+  const loading = addMessage(
+    "assistant",
+    "CART3R đang suy nghĩ..."
+  );
 
   try {
     const response = await fetch("/api/chat", {
@@ -96,10 +177,13 @@ async function sendMessage(text) {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "Không thể gửi tin nhắn.");
+      throw new Error(
+        data.error || "Không thể gửi tin nhắn."
+      );
     }
 
-    loading.textContent = data.reply;
+    // Hiển thị câu trả lời đã định dạng
+    loading.textContent = formatAssistantText(data.reply);
 
     messages.push({
       role: "assistant",
@@ -114,13 +198,16 @@ async function sendMessage(text) {
     sendButton.disabled = false;
     messageInput.focus();
 
-    if (ownerAuthenticated) loadDashboard();
+    if (ownerAuthenticated) {
+      loadDashboard();
+    }
   }
 }
 
 function formatUptime(seconds) {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
+
   return `${h} giờ ${m} phút`;
 }
 
@@ -139,7 +226,9 @@ async function loadDashboard() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "Không tải được bảng điều khiển.");
+      throw new Error(
+        data.error || "Không tải được bảng điều khiển."
+      );
     }
 
     chatState.checked = data.settings.chatEnabled;
@@ -150,7 +239,9 @@ async function loadDashboard() {
 
     messageCount.textContent = data.stats.totalMessages;
     replyCount.textContent = data.stats.successfulReplies;
-    uptimeValue.textContent = formatUptime(data.stats.uptimeSeconds);
+    uptimeValue.textContent = formatUptime(
+      data.stats.uptimeSeconds
+    );
 
   } catch (error) {
     settingsMessage.textContent = error.message;
@@ -181,7 +272,9 @@ async function saveSettings() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "Không thể lưu cài đặt.");
+      throw new Error(
+        data.error || "Không thể lưu cài đặt."
+      );
     }
 
     settingsMessage.textContent = "Đã lưu cài đặt.";
@@ -263,7 +356,9 @@ ownerForm.addEventListener("submit", async event => {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "Đăng nhập thất bại.");
+      throw new Error(
+        data.error || "Đăng nhập thất bại."
+      );
     }
 
     ownerModal.classList.add("hidden");
