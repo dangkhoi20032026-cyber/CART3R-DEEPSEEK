@@ -27,169 +27,131 @@ let ownerAuthenticated = false;
 let messages = [];
 let sending = false;
 let dashboardTimer = null;
+let katexReady = null;
 
-/* ĐỌC NHÓM NGOẶC LATEX */
-function readLatexGroup(source, startIndex) {
-  if (source[startIndex] !== "{") return null;
+/* LOAD KATEX */
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const existing = [...document.scripts].find(
+      script => script.src === src
+    );
 
-  let depth = 0;
-
-  for (let i = startIndex; i < source.length; i++) {
-    if (source[i] === "{") depth++;
-
-    if (source[i] === "}") {
-      depth--;
-
-      if (depth === 0) {
-        return {
-          value: source.slice(startIndex + 1, i),
-          end: i + 1
-        };
-      }
-    }
-  }
-
-  return null;
-}
-
-/* CHUYỂN LATEX THÀNH KÝ HIỆU DỄ ĐỌC */
-function convertLatex(source) {
-  let text = String(source ?? "");
-
-  // Loại bỏ dấu bao công thức.
-  text = text
-    .replace(/\\\[([\s\S]*?)\\\]/g, "$1")
-    .replace(/\\\(([\s\S]*?)\\\)/g, "$1")
-    .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
-    .replace(/\$([^\n$]+)\$/g, "$1");
-
-  let output = "";
-
-  for (let i = 0; i < text.length;) {
-    if (text[i] !== "\\") {
-      output += text[i++];
-      continue;
+    if (existing?.dataset.loaded === "true") {
+      resolve();
+      return;
     }
 
-    const match = text.slice(i).match(/^\\([a-zA-Z]+|.)/);
+    const script = document.createElement("script");
+    script.src = src;
+    script.defer = true;
 
-    if (!match) {
-      output += text[i++];
-      continue;
-    }
-
-    const command = match[1];
-    let cursor = i + match[0].length;
-
-    while (text[cursor] === " ") cursor++;
-
-    // Phân số: \frac{a}{b}
-    if (["frac", "dfrac", "tfrac"].includes(command)) {
-      const top = readLatexGroup(text, cursor);
-      const bottom = top && readLatexGroup(text, top.end);
-
-      if (top && bottom) {
-        output += "(" + convertLatex(top.value) +
-          ")/(" + convertLatex(bottom.value) + ")";
-
-        i = bottom.end;
-        continue;
-      }
-    }
-
-    // Căn bậc hai và các nhóm định dạng.
-    if ([
-      "sqrt",
-      "boxed",
-      "text",
-      "mathrm",
-      "mathbf",
-      "mathit",
-      "operatorname"
-    ].includes(command)) {
-      const group = readLatexGroup(text, cursor);
-
-      if (group) {
-        const inner = convertLatex(group.value);
-
-        output += command === "sqrt"
-          ? "√(" + inner + ")"
-          : inner;
-
-        i = group.end;
-        continue;
-      }
-    }
-
-    // Chuyển các ký hiệu toán học.
-    const symbols = {
-      times: "×",
-      cdot: "·",
-      div: "÷",
-      pm: "±",
-      le: "≤",
-      leq: "≤",
-      ge: "≥",
-      geq: "≥",
-      neq: "≠",
-      approx: "≈",
-      pi: "π",
-      infty: "∞",
-      rightarrow: "→",
-      Rightarrow: "⇒",
-      Longrightarrow: "⇒",
-      leftarrow: "←",
-      Leftarrow: "⇐",
-      sum: "Σ",
-      int: "∫",
-      cdots: "…",
-      ldots: "…",
-      quad: " ",
-      qquad: " ",
-      ",": " ",
-      ";": " ",
-      ":": " "
+    script.onload = () => {
+      script.dataset.loaded = "true";
+      resolve();
     };
 
-    if (Object.prototype.hasOwnProperty.call(symbols, command)) {
-      output += symbols[command];
-      i = cursor;
-      continue;
-    }
+    script.onerror = () => {
+      reject(new Error("Không tải được thư viện toán học."));
+    };
 
-    // Bỏ các lệnh định vị không cần thiết.
-    if (["left", "right", "displaystyle"].includes(command)) {
-      i = cursor;
-      continue;
-    }
-
-    // Lệnh xuống dòng.
-    if (command === "\\") {
-      output += "\n";
-      i = cursor;
-      continue;
-    }
-
-    // Lệnh chưa hỗ trợ: bỏ dấu gạch chéo.
-    output += command;
-    i = cursor;
-  }
-
-  let result = output.replace(/\\([{}])/g, "$1");
-
-  result = result
-    .replace(/\^\{([^{}]+)\}/g, "^($1)")
-    .replace(/_\{([^{}]+)\}/g, "_($1)")
-    .replace(/\*\*(.*?)\*\*/gs, "$1")
-    .replace(/__(.*?)__/gs, "$1")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n");
-
-  return result.trim();
+    document.head.appendChild(script);
+  });
 }
 
-function formatAssistantText(value) {
-  return convertLatex(value);
+function loadKatex() {
+  if (katexReady) return katexReady;
+
+  katexReady = (async () => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href =
+      "https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css";
+
+    document.head.appendChild(css);
+
+    const style = document.createElement("style");
+    style.textContent = `
+      .message .katex {
+        font-size: 1.12em;
+      }
+
+      .message .katex-display {
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding: 10px 4px;
+        margin: 12px 0;
+        text-align: center;
+      }
+
+      .message .katex-display > .katex {
+        white-space: normal;
+      }
+
+      .message .katex-display::-webkit-scrollbar {
+        height: 4px;
+      }
+
+      .message .katex-error {
+        color: #ff7777;
+      }
+
+      .message {
+        overflow-wrap: anywhere;
+      }
+    `;
+
+    document.head.appendChild(style);
+
+    const base =
+      "https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/";
+
+    await loadScript(base + "katex.min.js");
+    await loadScript(base + "contrib/auto-render.min.js");
+
+    if (
+      typeof window.katex === "undefined" ||
+      typeof window.renderMathInElement !== "function"
+    ) {
+      throw new Error("Thư viện KaTeX chưa sẵn sàng.");
+    }
+
+    return true;
+  })();
+
+  return katexReady;
+}
+
+/* RENDER MATHEMATICS */
+async function renderMath(element) {
+  try {
+    await loadKatex();
+
+    if (!element.isConnected) return;
+
+    window.renderMathInElement(element, {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "\\[", right: "\\]", display: true },
+        { left: "\\(", right: "\\)", display: false },
+        { left: "$", right: "$", display: false }
+      ],
+      throwOnError: false,
+      strict: "ignore",
+      trust: false,
+      ignoredTags: [
+        "script",
+        "noscript",
+        "style",
+        "textarea",
+        "pre",
+        "code",
+        "option"
+      ]
+    });
+
+  } catch (error) {
+    console.warn("CART3R math renderer:", error.message);
+  }
 }
 
 /* ROLE MANAGEMENT */
@@ -205,15 +167,8 @@ function setOwnerStatus(authenticated) {
 
   ownerPanel.classList.toggle("hidden", !authenticated);
 
-  document.body.classList.toggle(
-    "owner-mode",
-    authenticated
-  );
-
-  document.body.classList.toggle(
-    "user-mode",
-    !authenticated
-  );
+  document.body.classList.toggle("owner-mode", authenticated);
+  document.body.classList.toggle("user-mode", !authenticated);
 
   const welcomeTitle = welcome.querySelector("h1");
   const welcomeDescription = welcome.querySelector("p");
@@ -238,18 +193,22 @@ function setOwnerStatus(authenticated) {
   }
 }
 
-/* CHAT MESSAGE */
+/* ADD MESSAGE */
 function addMessage(role, content) {
   welcome.classList.add("hidden");
 
   const element = document.createElement("div");
   element.className = `message ${role}`;
 
-  element.textContent = role === "assistant"
-    ? formatAssistantText(content)
-    : content;
+  // Dùng textContent để không thực thi HTML từ AI.
+  // KaTeX sẽ chỉ xử lý các dấu phân cách công thức.
+  element.textContent = String(content ?? "");
 
   chatMessages.appendChild(element);
+
+  if (role === "assistant") {
+    renderMath(element);
+  }
 
   element.scrollIntoView({
     behavior: "smooth",
@@ -272,7 +231,7 @@ async function checkOwner() {
   }
 }
 
-/* SEND CHAT */
+/* SEND MESSAGE */
 async function sendMessage(text) {
   if (sending || !text.trim()) return;
 
@@ -309,7 +268,13 @@ async function sendMessage(text) {
       );
     }
 
-    loading.textContent = formatAssistantText(data.reply);
+    // Lưu câu trả lời gốc, không biến đổi LaTeX.
+    messages.push({
+      role: "assistant",
+      content: data.reply
+    });
+
+    loading.textContent = data.reply;
 
     if (data.role === "OWNER" && ownerAuthenticated) {
       loading.classList.add("owner-reply");
@@ -317,10 +282,7 @@ async function sendMessage(text) {
       loading.classList.remove("owner-reply");
     }
 
-    messages.push({
-      role: "assistant",
-      content: data.reply
-    });
+    await renderMath(loading);
 
   } catch (error) {
     loading.textContent = "Lỗi: " + error.message;
@@ -387,7 +349,7 @@ async function loadDashboard() {
   }
 }
 
-/* SAVE OWNER SETTINGS */
+/* SAVE SETTINGS */
 async function saveSettings() {
   if (!ownerAuthenticated) return;
 
@@ -528,7 +490,7 @@ ownerForm.addEventListener("submit", async event => {
   }
 });
 
-/* SETTINGS BUTTON */
+/* SAVE SETTINGS BUTTON */
 saveSettingsButton.addEventListener("click", saveSettings);
 
 /* SUGGESTIONS */
@@ -542,3 +504,8 @@ document.querySelectorAll(".suggestion").forEach(button => {
 /* INITIALIZE */
 setOwnerStatus(false);
 checkOwner();
+
+// Tải sẵn KaTeX để lần trả lời đầu tiên hiển thị nhanh hơn.
+loadKatex().catch(error => {
+  console.warn("KaTeX loading failed:", error.message);
+});
