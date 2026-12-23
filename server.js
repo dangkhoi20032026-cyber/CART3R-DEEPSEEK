@@ -16,7 +16,9 @@ const MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 const API_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 const FALLBACK_MODELS = (process.env.GROQ_FALLBACK_MODELS || "")
-  .split(",").map(x => x.trim()).filter(Boolean);
+  .split(",")
+  .map(x => x.trim())
+  .filter(Boolean);
 
 const COOKIE = "cart3r_owner";
 const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
@@ -73,6 +75,23 @@ SECURITY:
 - Never expose private server configuration.
 `.trim();
 
+/* QUY TẮC TOÁN HỌC DÙNG CHUNG */
+const MATH_OUTPUT_RULES = `
+QUY TẮC TRẢ LỜI TOÁN HỌC:
+- Giải toán cẩn thận và kiểm tra lại kết quả nếu có thể.
+- Giải thích bằng tiếng Việt đơn giản, từng bước một.
+- Nói rõ mỗi bước đang thực hiện phép tính gì.
+- Ưu tiên ký hiệu dễ đọc: ×, ÷, ±, √, ≤, ≥, x².
+- KHÔNG xuất mã LaTeX thô như \\frac, \\sqrt, \\boxed, \\Longrightarrow.
+- KHÔNG để lộ dấu phân cách công thức LaTeX.
+- Viết phân số dạng (53)/(14) nếu không thể hiển thị công thức đẹp.
+- Mỗi bước giải phải nằm trên dòng riêng.
+- Không bỏ qua các phép biến đổi quan trọng.
+- Cuối câu trả lời phải có phần KẾT LUẬN rõ ràng.
+- Phương trình bậc hai phải nêu đầy đủ hai nghiệm nếu có.
+- Không tự ý thay đổi đề bài.
+`.trim();
+
 const adminSettings = {
   chatEnabled: true,
   systemPrompt: DEFAULT_OWNER_SYSTEM_PROMPT
@@ -115,7 +134,9 @@ const chatLimiter = rateLimit({
   limit: 10,
   standardHeaders: "draft-7",
   legacyHeaders: false,
-  message: { error: "Bạn gửi quá nhiều tin nhắn. Hãy thử lại sau." }
+  message: {
+    error: "Bạn gửi quá nhiều tin nhắn. Hãy thử lại sau."
+  }
 });
 
 const loginLimiter = rateLimit({
@@ -123,14 +144,19 @@ const loginLimiter = rateLimit({
   limit: 5,
   standardHeaders: "draft-7",
   legacyHeaders: false,
-  message: { error: "Quá nhiều lần đăng nhập. Hãy thử lại sau." }
+  message: {
+    error: "Quá nhiều lần đăng nhập. Hãy thử lại sau."
+  }
 });
 
 app.use("/api/", generalLimiter);
 
 function getSessionId(req) {
   const cookie = req.headers.cookie || "";
-  const match = cookie.match(/(?:^|;\s*)cart3r_owner=([a-f0-9]{64})(?:;|$)/);
+  const match = cookie.match(
+    /(?:^|;\s*)cart3r_owner=([a-f0-9]{64})(?:;|$)/
+  );
+
   return match ? match[1] : null;
 }
 
@@ -150,7 +176,9 @@ function verifyOwner(req) {
 
 function cleanSessions() {
   for (const [id, session] of sessions) {
-    if (session.expiresAt <= Date.now()) sessions.delete(id);
+    if (session.expiresAt <= Date.now()) {
+      sessions.delete(id);
+    }
   }
 }
 
@@ -165,12 +193,15 @@ function requireOwner(req, res, next) {
 }
 
 function comparePassword(password) {
-  if (!OWNER_TOKEN || typeof password !== "string") return false;
+  if (!OWNER_TOKEN || typeof password !== "string") {
+    return false;
+  }
 
   const a = Buffer.from(OWNER_TOKEN);
   const b = Buffer.from(password);
 
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  return a.length === b.length &&
+    crypto.timingSafeEqual(a, b);
 }
 
 function setCookie(res, id) {
@@ -192,6 +223,7 @@ function clearCookie(res) {
   });
 }
 
+/* STATIC FILES */
 app.get("/", (req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
@@ -204,6 +236,7 @@ app.get("/app.js", (req, res) => {
   res.sendFile(path.join(__dirname, "app.js"));
 });
 
+/* HEALTH */
 app.get("/api/health", (req, res) => {
   res.json({
     ok: true,
@@ -214,6 +247,7 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+/* OWNER LOGIN */
 app.post("/api/owner/login", loginLimiter, (req, res) => {
   cleanSessions();
 
@@ -244,6 +278,7 @@ app.post("/api/owner/login", loginLimiter, (req, res) => {
   });
 });
 
+/* OWNER STATUS */
 app.get("/api/owner/status", (req, res) => {
   cleanSessions();
 
@@ -260,6 +295,7 @@ app.get("/api/owner/status", (req, res) => {
   });
 });
 
+/* OWNER LOGOUT */
 app.post("/api/owner/logout", (req, res) => {
   const id = getSessionId(req);
 
@@ -274,18 +310,22 @@ app.post("/api/owner/logout", (req, res) => {
   });
 });
 
+/* OWNER DASHBOARD */
 app.get("/api/owner/dashboard", requireOwner, (req, res) => {
   res.json({
     ok: true,
     settings: { ...adminSettings },
     stats: {
       ...stats,
-      uptimeSeconds: Math.floor((Date.now() - stats.startedAt) / 1000),
+      uptimeSeconds: Math.floor(
+        (Date.now() - stats.startedAt) / 1000
+      ),
       activeOwnerSessions: sessions.size
     }
   });
 });
 
+/* OWNER SETTINGS */
 app.post("/api/owner/settings", requireOwner, (req, res) => {
   const { chatEnabled, systemPrompt } = req.body || {};
 
@@ -314,11 +354,14 @@ app.post("/api/owner/settings", requireOwner, (req, res) => {
   });
 });
 
+/* AI HELPERS */
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function isModelError(status, message) {
   return [400, 404].includes(status) &&
-    /model|does not exist|not found|no access|decommission/i.test(message || "");
+    /model|does not exist|not found|no access|decommission/i.test(
+      message || ""
+    );
 }
 
 async function requestModel(model, conversation, systemPrompt) {
@@ -335,7 +378,10 @@ async function requestModel(model, conversation, systemPrompt) {
         body: JSON.stringify({
           model,
           messages: [
-            { role: "system", content: systemPrompt },
+            {
+              role: "system",
+              content: systemPrompt
+            },
             ...conversation
           ],
           temperature: 0.7,
@@ -412,6 +458,7 @@ async function requestModel(model, conversation, systemPrompt) {
   };
 }
 
+/* CHAT API */
 app.post("/api/chat", chatLimiter, async (req, res) => {
   const owner = verifyOwner(req);
 
@@ -424,6 +471,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
 
     if (!API_KEY) {
       stats.failedReplies++;
+
       return res.status(500).json({
         error: "Máy chủ chưa cấu hình GROQ_API_KEY."
       });
@@ -464,11 +512,14 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       });
     }
 
-    // Chọn prompt theo phiên đăng nhập đã xác thực.
-    // USER không thể gửi role OWNER để tự nâng quyền.
-    const activeSystemPrompt = owner
+    // Quyền OWNER được xác định từ cookie phiên phía server.
+    // Không nhận role do trình duyệt gửi lên.
+    const selectedPrompt = owner
       ? adminSettings.systemPrompt
       : USER_SYSTEM_PROMPT;
+
+    const activeSystemPrompt =
+      selectedPrompt + "\n\n" + MATH_OUTPUT_RULES;
 
     stats.totalMessages++;
 
@@ -532,6 +583,7 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
   }
 });
 
+/* START SERVER */
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`CART3R running on port ${PORT}`);
 });
