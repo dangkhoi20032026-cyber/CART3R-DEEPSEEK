@@ -27,117 +27,295 @@ let ownerAuthenticated = false;
 let messages = [];
 let sending = false;
 let dashboardTimer = null;
-let katexReady = null;
+let librariesReady = null;
+let libraryLoaders = new Map();
 
-/* LOAD KATEX */
+/* =====================================
+   LOAD LIBRARIES
+===================================== */
+
 function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    const existing = [...document.scripts].find(
-      script => script.src === src
-    );
+  if (libraryLoaders.has(src)) {
+    return libraryLoaders.get(src);
+  }
 
-    if (existing?.dataset.loaded === "true") {
-      resolve();
-      return;
-    }
-
+  const promise = new Promise((resolve, reject) => {
     const script = document.createElement("script");
+
     script.src = src;
     script.defer = true;
 
-    script.onload = () => {
-      script.dataset.loaded = "true";
-      resolve();
-    };
+    script.onload = resolve;
 
     script.onerror = () => {
-      reject(new Error("Không tải được thư viện toán học."));
+      libraryLoaders.delete(src);
+      reject(new Error("Không tải được thư viện."));
     };
 
     document.head.appendChild(script);
   });
+
+  libraryLoaders.set(src, promise);
+  return promise;
 }
 
-function loadKatex() {
-  if (katexReady) return katexReady;
+async function loadLibraries() {
+  if (librariesReady) return librariesReady;
 
-  katexReady = (async () => {
-    const css = document.createElement("link");
-    css.rel = "stylesheet";
-    css.href =
-      "https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css";
+  librariesReady = (async () => {
+    const base = "https://cdn.jsdelivr.net/npm/";
 
-    document.head.appendChild(css);
+    await loadScript(
+      base + "marked@15.0.12/marked.min.js"
+    );
 
-    const style = document.createElement("style");
-    style.textContent = `
-      .message .katex {
-        font-size: 1.12em;
-      }
+    await loadScript(
+      base + "dompurify@3.2.6/dist/purify.min.js"
+    );
 
-      .message .katex-display {
-        overflow-x: auto;
-        overflow-y: hidden;
-        padding: 10px 4px;
-        margin: 12px 0;
-        text-align: center;
-      }
+    if (!document.querySelector("#cart3r-katex-css")) {
+      const css = document.createElement("link");
 
-      .message .katex-display > .katex {
-        white-space: normal;
-      }
+      css.id = "cart3r-katex-css";
+      css.rel = "stylesheet";
+      css.href =
+        base + "katex@0.16.22/dist/katex.min.css";
 
-      .message .katex-display::-webkit-scrollbar {
-        height: 4px;
-      }
+      document.head.appendChild(css);
+    }
 
-      .message .katex-error {
-        color: #ff7777;
-      }
+    await loadScript(
+      base + "katex@0.16.22/dist/katex.min.js"
+    );
 
-      .message {
-        overflow-wrap: anywhere;
-      }
-    `;
-
-    document.head.appendChild(style);
-
-    const base =
-      "https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/";
-
-    await loadScript(base + "katex.min.js");
-    await loadScript(base + "contrib/auto-render.min.js");
+    await loadScript(
+      base + "katex@0.16.22/dist/contrib/auto-render.min.js"
+    );
 
     if (
-      typeof window.katex === "undefined" ||
-      typeof window.renderMathInElement !== "function"
+      !window.marked ||
+      !window.DOMPurify ||
+      !window.katex ||
+      !window.renderMathInElement
     ) {
-      throw new Error("Thư viện KaTeX chưa sẵn sàng.");
+      throw new Error("Thư viện CART3R chưa sẵn sàng.");
     }
 
     return true;
   })();
 
-  return katexReady;
+  try {
+    return await librariesReady;
+  } catch (error) {
+    librariesReady = null;
+    throw error;
+  }
 }
 
-/* RENDER MATHEMATICS */
-async function renderMath(element) {
+/* =====================================
+   HTML ESCAPE
+===================================== */
+
+function escapeHTML(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+/* =====================================
+   NORMALIZE MATHEMATICS
+===================================== */
+
+function normalizeMathSource(source) {
+  let text = String(source ?? "");
+
+  /*
+   * Dạng:
+   * \sqrt{53/14}
+   *
+   * Chuyển thành:
+   * \sqrt{\frac{53}{14}}
+   */
+
+  text = text.replace(
+    /\\sqrt\s*\{\s*(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)\s*\}/g,
+    (_, numerator, denominator) =>
+      String.raw`\sqrt{\frac{${numerator}}{${denominator}}}`
+  );
+
+  /*
+   * Dạng:
+   * \sqrt{(53/14)}
+   */
+
+  text = text.replace(
+    /\\sqrt\s*\{\s*\(\s*(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)\s*\)\s*\}/g,
+    (_, numerator, denominator) =>
+      String.raw`\sqrt{\frac{${numerator}}{${denominator}}}`
+  );
+
+  /*
+   * Dạng:
+   * √(53/14)
+   *
+   * Nếu nằm trong công thức LaTeX thì chuyển
+   * thành LaTeX chuẩn, không dùng dấu chia ASCII.
+   */
+
+  text = text.replace(
+    /√\(\s*(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)\s*\)/g,
+    (_, numerator, denominator) =>
+      String.raw`\sqrt{\frac{${numerator}}{${denominator}}}`
+  );
+
+  /*
+   * Dạng Unicode có ±:
+   * ±√(53/14)
+   *
+   * Tự tạo vùng công thức nếu đang là văn bản thường.
+   */
+
+  text = text.replace(
+    /(?<!\\)\b(x\s*=\s*)?([±+\-]?)\s*√\(\s*(-?\d+(?:\.\d+)?)\s*\/\s*(-?\d+(?:\.\d+)?)\s*\)/g,
+    (_, variable = "", sign = "", numerator, denominator) => {
+      const prefix = variable ? "x=" : "";
+      const mathSign = sign === "±"
+        ? String.raw`\pm`
+        : sign;
+
+      return (
+        String.raw`\(` +
+        prefix +
+        mathSign +
+        String.raw`\sqrt{\frac{${numerator}}{${denominator}}}` +
+        String.raw`\)`
+      );
+    }
+  );
+
+  return text;
+}
+
+/* =====================================
+   PROTECT LATEX
+===================================== */
+
+function protectMath(source) {
+  const formulas = [];
+
+  source = normalizeMathSource(source);
+
+  const pattern =
+    /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$[^$\n]+\$/g;
+
+  const protectedText = source.replace(
+    pattern,
+    formula => {
+      const index = formulas.push(formula) - 1;
+
+      return `CART3RMATHTOKEN${index}END`;
+    }
+  );
+
+  return {
+    text: protectedText,
+    formulas
+  };
+}
+
+/* =====================================
+   RESTORE LATEX
+===================================== */
+
+function restoreMath(html, formulas) {
+  return html.replace(
+    /CART3RMATHTOKEN(\d+)END/g,
+    (match, index) => {
+      const formula = formulas[Number(index)];
+
+      if (formula === undefined) {
+        return match;
+      }
+
+      return escapeHTML(formula);
+    }
+  );
+}
+
+/* =====================================
+   MARKDOWN + KATEX
+===================================== */
+
+async function renderAssistantMessage(element, content) {
+  const source = normalizeMathSource(content);
+
   try {
-    await loadKatex();
+    await loadLibraries();
 
     if (!element.isConnected) return;
 
+    // Bảo vệ LaTeX trước khi Markdown xử lý.
+    const protectedResult = protectMath(source);
+
+    // Chuyển Markdown thành HTML.
+    const markdownHTML = window.marked.parse(
+      protectedResult.text,
+      {
+        gfm: true,
+        breaks: true
+      }
+    );
+
+    // Khôi phục công thức.
+    const restoredHTML = restoreMath(
+      markdownHTML,
+      protectedResult.formulas
+    );
+
+    // Lọc HTML nguy hiểm.
+    const safeHTML = window.DOMPurify.sanitize(
+      restoredHTML,
+      {
+        USE_PROFILES: {
+          html: true
+        }
+      }
+    );
+
+    element.innerHTML = safeHTML;
+
+    // Render công thức toán.
     window.renderMathInElement(element, {
       delimiters: [
-        { left: "$$", right: "$$", display: true },
-        { left: "\\[", right: "\\]", display: true },
-        { left: "\\(", right: "\\)", display: false },
-        { left: "$", right: "$", display: false }
+        {
+          left: "$$",
+          right: "$$",
+          display: true
+        },
+        {
+          left: "\\[",
+          right: "\\]",
+          display: true
+        },
+        {
+          left: "\\(",
+          right: "\\)",
+          display: false
+        },
+        {
+          left: "$",
+          right: "$",
+          display: false
+        }
       ],
+
       throwOnError: false,
       strict: "ignore",
       trust: false,
+
       ignoredTags: [
         "script",
         "noscript",
@@ -150,28 +328,54 @@ async function renderMath(element) {
     });
 
   } catch (error) {
-    console.warn("CART3R math renderer:", error.message);
+    console.error("CART3R renderer:", error);
+
+    // CDN lỗi thì vẫn giữ nội dung gốc.
+    element.textContent = source;
   }
 }
 
-/* ROLE MANAGEMENT */
+/* =====================================
+   ROLE MANAGEMENT
+===================================== */
+
 function setOwnerStatus(authenticated) {
   ownerAuthenticated = authenticated;
 
-  roleBadge.textContent = authenticated ? "OWNER" : "USER";
-  roleBadge.classList.toggle("owner", authenticated);
+  if (roleBadge) {
+    roleBadge.textContent = authenticated
+      ? "OWNER"
+      : "USER";
 
-  ownerButton.textContent = authenticated
-    ? "OWNER LOGOUT"
-    : "OWNER LOGIN";
+    roleBadge.classList.toggle(
+      "owner",
+      authenticated
+    );
+  }
 
-  ownerPanel.classList.toggle("hidden", !authenticated);
+  if (ownerButton) {
+    ownerButton.textContent = authenticated
+      ? "OWNER LOGOUT"
+      : "OWNER LOGIN";
+  }
 
-  document.body.classList.toggle("owner-mode", authenticated);
-  document.body.classList.toggle("user-mode", !authenticated);
+  ownerPanel?.classList.toggle(
+    "hidden",
+    !authenticated
+  );
 
-  const welcomeTitle = welcome.querySelector("h1");
-  const welcomeDescription = welcome.querySelector("p");
+  document.body.classList.toggle(
+    "owner-mode",
+    authenticated
+  );
+
+  document.body.classList.toggle(
+    "user-mode",
+    !authenticated
+  );
+
+  const welcomeTitle = welcome?.querySelector("h1");
+  const welcomeDescription = welcome?.querySelector("p");
 
   if (welcomeTitle) {
     welcomeTitle.textContent = authenticated
@@ -193,22 +397,25 @@ function setOwnerStatus(authenticated) {
   }
 }
 
-/* ADD MESSAGE */
+/* =====================================
+   ADD MESSAGE
+===================================== */
+
 function addMessage(role, content) {
-  welcome.classList.add("hidden");
+  welcome?.classList.add("hidden");
 
   const element = document.createElement("div");
+
   element.className = `message ${role}`;
 
-  // Dùng textContent để không thực thi HTML từ AI.
-  // KaTeX sẽ chỉ xử lý các dấu phân cách công thức.
-  element.textContent = String(content ?? "");
+  if (role === "assistant") {
+    element.textContent = String(content ?? "");
+    renderAssistantMessage(element, content);
+  } else {
+    element.textContent = String(content ?? "");
+  }
 
   chatMessages.appendChild(element);
-
-  if (role === "assistant") {
-    renderMath(element);
-  }
 
   element.scrollIntoView({
     behavior: "smooth",
@@ -218,24 +425,36 @@ function addMessage(role, content) {
   return element;
 }
 
-/* CHECK OWNER */
+/* =====================================
+   CHECK OWNER
+===================================== */
+
 async function checkOwner() {
   try {
-    const response = await fetch("/api/owner/status", {
-      credentials: "same-origin"
-    });
+    const response = await fetch(
+      "/api/owner/status",
+      {
+        credentials: "same-origin"
+      }
+    );
 
     setOwnerStatus(response.ok);
-  } catch {
+
+  } catch (error) {
+    console.error(error);
     setOwnerStatus(false);
   }
 }
 
-/* SEND MESSAGE */
+/* =====================================
+   SEND MESSAGE
+===================================== */
+
 async function sendMessage(text) {
   if (sending || !text.trim()) return;
 
   sending = true;
+
   sendButton.disabled = true;
 
   messages.push({
@@ -251,14 +470,21 @@ async function sendMessage(text) {
   );
 
   try {
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ messages })
-    });
+    const response = await fetch(
+      "/api/chat",
+      {
+        method: "POST",
+        credentials: "same-origin",
+
+        headers: {
+          "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+          messages
+        })
+      }
+    );
 
     const data = await response.json();
 
@@ -268,25 +494,31 @@ async function sendMessage(text) {
       );
     }
 
-    // Lưu câu trả lời gốc, không biến đổi LaTeX.
     messages.push({
       role: "assistant",
       content: data.reply
     });
 
-    loading.textContent = data.reply;
+    loading.classList.toggle(
+      "owner-reply",
+      data.role === "OWNER" && ownerAuthenticated
+    );
 
-    if (data.role === "OWNER" && ownerAuthenticated) {
-      loading.classList.add("owner-reply");
-    } else {
-      loading.classList.remove("owner-reply");
-    }
-
-    await renderMath(loading);
+    await renderAssistantMessage(
+      loading,
+      data.reply
+    );
 
   } catch (error) {
     loading.textContent = "Lỗi: " + error.message;
-    messages.pop();
+
+    if (
+      messages.length &&
+      messages[messages.length - 1].role === "assistant"
+    ) {
+      messages.pop();
+    }
+
   } finally {
     sending = false;
     sendButton.disabled = false;
@@ -298,21 +530,29 @@ async function sendMessage(text) {
   }
 }
 
-/* DASHBOARD */
-function formatUptime(seconds) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
+/* =====================================
+   DASHBOARD
+===================================== */
 
-  return `${h} giờ ${m} phút`;
+function formatUptime(seconds) {
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(
+    (seconds % 3600) / 60
+  );
+
+  return `${hours} giờ ${minutes} phút`;
 }
 
 async function loadDashboard() {
   if (!ownerAuthenticated) return;
 
   try {
-    const response = await fetch("/api/owner/dashboard", {
-      credentials: "same-origin"
-    });
+    const response = await fetch(
+      "/api/owner/dashboard",
+      {
+        credentials: "same-origin"
+      }
+    );
 
     if (response.status === 401) {
       setOwnerStatus(false);
@@ -327,47 +567,76 @@ async function loadDashboard() {
       );
     }
 
-    chatState.checked = data.settings.chatEnabled;
-
-    if (document.activeElement !== systemPromptInput) {
-      systemPromptInput.value = data.settings.systemPrompt;
+    if (chatState) {
+      chatState.checked =
+        data.settings.chatEnabled;
     }
 
-    messageCount.textContent = data.stats.totalMessages;
-    replyCount.textContent = data.stats.successfulReplies;
+    if (
+      systemPromptInput &&
+      document.activeElement !== systemPromptInput
+    ) {
+      systemPromptInput.value =
+        data.settings.systemPrompt;
+    }
 
-    uptimeValue.textContent = formatUptime(
-      data.stats.uptimeSeconds
-    );
+    if (messageCount) {
+      messageCount.textContent =
+        data.stats.totalMessages;
+    }
+
+    if (replyCount) {
+      replyCount.textContent =
+        data.stats.successfulReplies;
+    }
+
+    if (uptimeValue) {
+      uptimeValue.textContent =
+        formatUptime(data.stats.uptimeSeconds);
+    }
 
   } catch (error) {
-    settingsMessage.textContent = error.message;
+    if (settingsMessage) {
+      settingsMessage.textContent = error.message;
+    }
   }
 
   if (!dashboardTimer) {
-    dashboardTimer = setInterval(loadDashboard, 15000);
+    dashboardTimer = setInterval(
+      loadDashboard,
+      15000
+    );
   }
 }
 
-/* SAVE SETTINGS */
+/* =====================================
+   SAVE SETTINGS
+===================================== */
+
 async function saveSettings() {
   if (!ownerAuthenticated) return;
 
   saveSettingsButton.disabled = true;
+
   settingsMessage.textContent = "Đang lưu...";
 
   try {
-    const response = await fetch("/api/owner/settings", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        chatEnabled: chatState.checked,
-        systemPrompt: systemPromptInput.value
-      })
-    });
+    const response = await fetch(
+      "/api/owner/settings",
+      {
+        method: "POST",
+        credentials: "same-origin",
+
+        headers: {
+          "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+          chatEnabled: chatState.checked,
+          systemPrompt: systemPromptInput.value
+        })
+      }
+    );
 
     const data = await response.json();
 
@@ -377,18 +646,23 @@ async function saveSettings() {
       );
     }
 
-    settingsMessage.textContent = "Đã lưu cài đặt.";
+    settingsMessage.textContent =
+      "Đã lưu cài đặt thành công.";
 
     await loadDashboard();
 
   } catch (error) {
     settingsMessage.textContent = error.message;
+
   } finally {
     saveSettingsButton.disabled = false;
   }
 }
 
-/* CHAT FORM */
+/* =====================================
+   CHAT FORM
+===================================== */
+
 chatForm.addEventListener("submit", async event => {
   event.preventDefault();
 
@@ -402,20 +676,29 @@ chatForm.addEventListener("submit", async event => {
 });
 
 messageInput.addEventListener("keydown", event => {
-  if (event.key === "Enter" && !event.shiftKey) {
+  if (
+    event.key === "Enter" &&
+    !event.shiftKey
+  ) {
     event.preventDefault();
     chatForm.requestSubmit();
   }
 });
 
-/* OWNER LOGIN / LOGOUT */
+/* =====================================
+   OWNER LOGIN / LOGOUT
+===================================== */
+
 ownerButton.addEventListener("click", async () => {
   if (ownerAuthenticated) {
     try {
-      const response = await fetch("/api/owner/logout", {
-        method: "POST",
-        credentials: "same-origin"
-      });
+      const response = await fetch(
+        "/api/owner/logout",
+        {
+          method: "POST",
+          credentials: "same-origin"
+        }
+      );
 
       if (!response.ok) {
         throw new Error("Đăng xuất thất bại.");
@@ -424,11 +707,13 @@ ownerButton.addEventListener("click", async () => {
       setOwnerStatus(false);
 
       messages = [];
-      chatMessages.replaceChildren();
-      welcome.classList.remove("hidden");
 
-    } catch {
-      alert("Không thể đăng xuất. Hãy thử lại.");
+      chatMessages.replaceChildren();
+
+      welcome?.classList.remove("hidden");
+
+    } catch (error) {
+      alert(error.message);
     }
 
     return;
@@ -436,10 +721,14 @@ ownerButton.addEventListener("click", async () => {
 
   ownerError.textContent = "";
   ownerPassword.value = "";
+
   ownerModal.classList.remove("hidden");
 });
 
-/* CLOSE MODAL */
+/* =====================================
+   CLOSE MODAL
+===================================== */
+
 closeModal.addEventListener("click", () => {
   ownerModal.classList.add("hidden");
 });
@@ -450,23 +739,31 @@ ownerModal.addEventListener("click", event => {
   }
 });
 
-/* OWNER LOGIN FORM */
+/* =====================================
+   OWNER LOGIN FORM
+===================================== */
+
 ownerForm.addEventListener("submit", async event => {
   event.preventDefault();
 
   ownerError.textContent = "";
 
   try {
-    const response = await fetch("/api/owner/login", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        password: ownerPassword.value
-      })
-    });
+    const response = await fetch(
+      "/api/owner/login",
+      {
+        method: "POST",
+        credentials: "same-origin",
+
+        headers: {
+          "Content-Type": "application/json"
+        },
+
+        body: JSON.stringify({
+          password: ownerPassword.value
+        })
+      }
+    );
 
     const data = await response.json();
 
@@ -477,11 +774,14 @@ ownerForm.addEventListener("submit", async event => {
     }
 
     ownerModal.classList.add("hidden");
+
     ownerPassword.value = "";
 
     messages = [];
+
     chatMessages.replaceChildren();
-    welcome.classList.remove("hidden");
+
+    welcome?.classList.remove("hidden");
 
     setOwnerStatus(true);
 
@@ -490,22 +790,38 @@ ownerForm.addEventListener("submit", async event => {
   }
 });
 
-/* SAVE SETTINGS BUTTON */
-saveSettingsButton.addEventListener("click", saveSettings);
+/* =====================================
+   SAVE SETTINGS BUTTON
+===================================== */
 
-/* SUGGESTIONS */
+saveSettingsButton.addEventListener(
+  "click",
+  saveSettings
+);
+
+/* =====================================
+   SUGGESTIONS
+===================================== */
+
 document.querySelectorAll(".suggestion").forEach(button => {
   button.addEventListener("click", () => {
     messageInput.value = button.dataset.prompt;
+
     chatForm.requestSubmit();
   });
 });
 
-/* INITIALIZE */
+/* =====================================
+   INITIALIZE
+===================================== */
+
 setOwnerStatus(false);
+
 checkOwner();
 
-// Tải sẵn KaTeX để lần trả lời đầu tiên hiển thị nhanh hơn.
-loadKatex().catch(error => {
-  console.warn("KaTeX loading failed:", error.message);
+loadLibraries().catch(error => {
+  console.error(
+    "CART3R library loading failed:",
+    error
+  );
 });
