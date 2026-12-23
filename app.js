@@ -1,6 +1,5 @@
 const $ = selector => document.querySelector(selector);
 
-// Kiểm tra hỗ trợ đọc văn bản trên trình duyệt.
 const speechSupported =
   "speechSynthesis" in window &&
   "SpeechSynthesisUtterance" in window;
@@ -36,7 +35,6 @@ const removeImageButton = $("#removeImageButton");
 const recordButton = $("#recordButton");
 const speakButton = $("#speakButton");
 const toolStatus = $("#toolStatus");
-
 const readLastButton = $("#readLastButton");
 
 let ownerAuthenticated = false;
@@ -58,16 +56,20 @@ let speechVoices = [];
 /* LIBRARIES */
 
 function loadScript(src) {
-  if (libraryLoaders.has(src)) return libraryLoaders.get(src);
+  if (libraryLoaders.has(src)) {
+    return libraryLoaders.get(src);
+  }
 
   const promise = new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.src = src;
     script.onload = resolve;
+
     script.onerror = () => {
       libraryLoaders.delete(src);
       reject(new Error("Không tải được thư viện."));
     };
+
     document.head.appendChild(script);
   });
 
@@ -137,7 +139,9 @@ function normalizeMathSource(source) {
 
 function protectMath(source) {
   const formulas = [];
-  const pattern = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$[^$\n]+\$/g;
+
+  const pattern =
+    /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$[^$\n]+\$/g;
 
   const text = source.replace(pattern, formula => {
     const index = formulas.push(formula) - 1;
@@ -153,7 +157,10 @@ function restoreMath(html, formulas) {
 
     return formula === undefined
       ? match
-      : formula.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      : formula
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
   });
 }
 
@@ -162,6 +169,7 @@ async function renderAssistantMessage(element, content) {
 
   try {
     await loadLibraries();
+
     if (!element.isConnected) return;
 
     const protectedResult = protectMath(source);
@@ -171,7 +179,10 @@ async function renderAssistantMessage(element, content) {
       breaks: true
     });
 
-    const restoredHTML = restoreMath(markdownHTML, protectedResult.formulas);
+    const restoredHTML = restoreMath(
+      markdownHTML,
+      protectedResult.formulas
+    );
 
     const safeHTML = window.DOMPurify.sanitize(restoredHTML, {
       USE_PROFILES: { html: true }
@@ -189,8 +200,17 @@ async function renderAssistantMessage(element, content) {
       throwOnError: false,
       strict: "ignore",
       trust: false,
-      ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code", "option"]
+      ignoredTags: [
+        "script",
+        "noscript",
+        "style",
+        "textarea",
+        "pre",
+        "code",
+        "option"
+      ]
     });
+
   } catch (error) {
     console.error("CART3R renderer:", error);
     element.textContent = source;
@@ -204,9 +224,13 @@ function setOwnerStatus(authenticated) {
 
   roleBadge.textContent = authenticated ? "OWNER" : "USER";
   roleBadge.classList.toggle("owner", authenticated);
-  ownerButton.textContent = authenticated ? "OWNER LOGOUT" : "OWNER LOGIN";
+
+  ownerButton.textContent = authenticated
+    ? "OWNER LOGOUT"
+    : "OWNER LOGIN";
 
   ownerPanel.classList.toggle("hidden", !authenticated);
+
   document.body.classList.toggle("owner-mode", authenticated);
   document.body.classList.toggle("user-mode", !authenticated);
 
@@ -260,11 +284,13 @@ function addMessage(role, content, imageUrl = null) {
 
   chatMessages.appendChild(element);
   element.scrollIntoView({ behavior: "smooth", block: "end" });
+
   return element;
 }
 
 function stopSpeech() {
-  if (window.Cart3rTTS && typeof window.Cart3rTTS.stop === "function") {
+  if (window.Cart3rTTS &&
+      typeof window.Cart3rTTS.stop === "function") {
     try {
       window.Cart3rTTS.stop();
     } catch (error) {
@@ -280,10 +306,13 @@ function stopSpeech() {
 function clearChat() {
   messages = [];
   latestAssistantText = "";
+
   chatMessages.replaceChildren();
   welcome.classList.remove("hidden");
 
-  if (readLastButton) readLastButton.disabled = true;
+  if (readLastButton) {
+    readLastButton.disabled = true;
+  }
 
   stopSpeech();
 }
@@ -293,8 +322,10 @@ function clearChat() {
 function fileToDataURL(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
+
     reader.onload = () => resolve(reader.result);
     reader.onerror = () => reject(new Error("Không đọc được ảnh."));
+
     reader.readAsDataURL(file);
   });
 }
@@ -318,46 +349,170 @@ async function compressImage(file) {
   });
 
   const maxSide = 1600;
-  const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+
+  const scale = Math.min(
+    1,
+    maxSide / Math.max(image.width, image.height)
+  );
+
   const canvas = document.createElement("canvas");
 
   canvas.width = Math.round(image.width * scale);
   canvas.height = Math.round(image.height * scale);
 
   const context = canvas.getContext("2d");
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+  context.drawImage(
+    image,
+    0,
+    0,
+    canvas.width,
+    canvas.height
+  );
 
   return canvas.toDataURL("image/jpeg", 0.82);
 }
 
-cameraButton.addEventListener("click", () => imageInput.click());
+function showSelectedImage(dataUrl) {
+  selectedImage = dataUrl;
 
-imageInput.addEventListener("change", async () => {
-  const file = imageInput.files?.[0];
+  previewImage.src = dataUrl;
+  imagePreview.classList.remove("hidden");
+
+  toolStatus.textContent =
+    "Đã chọn ảnh. Nhập câu hỏi rồi nhấn GỬI.";
+
+  messageInput.required = false;
+}
+
+async function processImageFile(file) {
   if (!file) return;
 
   try {
     toolStatus.textContent = "Đang xử lý ảnh...";
-    selectedImage = await compressImage(file);
-    previewImage.src = selectedImage;
-    imagePreview.classList.remove("hidden");
-    toolStatus.textContent = "Đã chọn ảnh. Nhập câu hỏi rồi nhấn GỬI.";
-    messageInput.required = false;
+
+    const imageData = await compressImage(file);
+
+    showSelectedImage(imageData);
+
   } catch (error) {
-    toolStatus.textContent = error.message;
     selectedImage = null;
+    toolStatus.textContent = error.message;
+  }
+}
+
+/*
+ * Nút ẢNH: chọn ảnh trong thư viện.
+ * Android WebView sẽ gọi onShowFileChooser trong Activity.
+ */
+
+const galleryButton = document.createElement("button");
+
+galleryButton.type = "button";
+galleryButton.id = "galleryButton";
+galleryButton.textContent = "🖼 ẢNH";
+galleryButton.title = "Chọn ảnh từ thư viện";
+
+galleryButton.addEventListener("click", () => {
+  imageInput.removeAttribute("capture");
+  imageInput.click();
+});
+
+cameraButton.textContent = "📷 CAMERA";
+cameraButton.title = "Chụp ảnh bằng camera";
+
+cameraButton.addEventListener("click", () => {
+  if (
+    window.Cart3rTTS &&
+    typeof window.Cart3rTTS.openCamera === "function"
+  ) {
+    toolStatus.textContent = "Đang mở camera...";
+
+    try {
+      window.Cart3rTTS.openCamera();
+    } catch (error) {
+      toolStatus.textContent = "Không mở được camera.";
+    }
+  } else {
+    imageInput.setAttribute("capture", "environment");
+    imageInput.click();
   }
 });
 
+/* Thêm nút thư viện bên cạnh nút camera. */
+
+cameraButton.parentNode.insertBefore(
+  galleryButton,
+  cameraButton
+);
+
+imageInput.addEventListener("change", async () => {
+  const file = imageInput.files?.[0];
+
+  if (!file) return;
+
+  await processImageFile(file);
+  imageInput.value = "";
+});
+
+/* Nhận ảnh chụp từ Android Java. */
+
+window.cart3rReceiveCameraImage = function(dataUrl) {
+  if (!dataUrl || !dataUrl.startsWith("data:image/")) {
+    toolStatus.textContent = "Ảnh camera không hợp lệ.";
+    return;
+  }
+
+  const image = new Image();
+
+  image.onload = () => {
+    const canvas = document.createElement("canvas");
+
+    const maxSide = 1600;
+    const scale = Math.min(
+      1,
+      maxSide / Math.max(image.width, image.height)
+    );
+
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+
+    const context = canvas.getContext("2d");
+
+    context.drawImage(
+      image,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+
+    showSelectedImage(
+      canvas.toDataURL("image/jpeg", 0.82)
+    );
+  };
+
+  image.onerror = () => {
+    toolStatus.textContent = "Không xử lý được ảnh camera.";
+  };
+
+  image.src = dataUrl;
+};
+
 function clearSelectedImage() {
   selectedImage = null;
+
   imageInput.value = "";
   previewImage.removeAttribute("src");
+
   imagePreview.classList.add("hidden");
   messageInput.required = true;
 }
 
-removeImageButton.addEventListener("click", clearSelectedImage);
+removeImageButton.addEventListener(
+  "click",
+  clearSelectedImage
+);
 
 /* SEND CHAT */
 
@@ -365,21 +520,33 @@ async function sendMessage(text, imageData = null) {
   if (sending || (!text.trim() && !imageData)) return;
 
   sending = true;
+
   sendButton.disabled = true;
   cameraButton.disabled = true;
+  galleryButton.disabled = true;
 
-  const cleanText = text.trim() || "Hãy đọc nội dung trong ảnh và giải thích chi tiết.";
+  const cleanText = text.trim() ||
+    "Hãy đọc nội dung trong ảnh và giải thích chi tiết.";
 
-  messages.push({ role: "user", content: cleanText });
+  messages.push({
+    role: "user",
+    content: cleanText
+  });
+
   addMessage("user", cleanText, imageData);
 
-  const loading = addMessage("assistant", "CART3R đang phân tích...");
+  const loading = addMessage(
+    "assistant",
+    "CART3R đang phân tích..."
+  );
 
   try {
     const response = await fetch("/api/chat", {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json"
+      },
       body: JSON.stringify({
         messages,
         image: imageData
@@ -389,12 +556,18 @@ async function sendMessage(text, imageData = null) {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "Không thể gửi tin nhắn.");
+      throw new Error(
+        data.error || "Không thể gửi tin nhắn."
+      );
     }
 
     const reply = String(data.reply ?? "");
 
-    messages.push({ role: "assistant", content: reply });
+    messages.push({
+      role: "assistant",
+      content: reply
+    });
+
     latestAssistantText = reply;
 
     if (readLastButton) {
@@ -418,13 +591,19 @@ async function sendMessage(text, imageData = null) {
     if (messages[messages.length - 1]?.role === "user") {
       messages.pop();
     }
+
   } finally {
     sending = false;
+
     sendButton.disabled = false;
     cameraButton.disabled = false;
+    galleryButton.disabled = false;
+
     messageInput.focus();
 
-    if (ownerAuthenticated) loadDashboard();
+    if (ownerAuthenticated) {
+      loadDashboard();
+    }
   }
 }
 
@@ -461,7 +640,9 @@ function getSupportedAudioType() {
     "audio/mp4"
   ];
 
-  return types.find(type => MediaRecorder.isTypeSupported(type)) || "";
+  return types.find(type =>
+    MediaRecorder.isTypeSupported(type)
+  ) || "";
 }
 
 recordButton.addEventListener("click", async () => {
@@ -470,13 +651,22 @@ recordButton.addEventListener("click", async () => {
     return;
   }
 
-  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-    toolStatus.textContent = "Trình duyệt này không hỗ trợ ghi âm. Hãy dùng Chrome.";
+  if (
+    !navigator.mediaDevices?.getUserMedia ||
+    !window.MediaRecorder
+  ) {
+    toolStatus.textContent =
+      "Thiết bị không hỗ trợ ghi âm trong WebView.";
+
     return;
   }
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const stream =
+      await navigator.mediaDevices.getUserMedia({
+        audio: true
+      });
+
     const mimeType = getSupportedAudioType();
 
     mediaRecorder = new MediaRecorder(
@@ -495,6 +685,7 @@ recordButton.addEventListener("click", async () => {
 
     mediaRecorder.onstop = async () => {
       recording = false;
+
       recordButton.classList.remove("recording");
       recordButton.textContent = "🎙 MIC";
 
@@ -510,7 +701,9 @@ recordButton.addEventListener("click", async () => {
       }
 
       if (blob.size > 20 * 1024 * 1024) {
-        toolStatus.textContent = "Bản ghi quá lớn. Hãy ghi âm ngắn hơn.";
+        toolStatus.textContent =
+          "Bản ghi quá lớn. Hãy ghi âm ngắn hơn.";
+
         return;
       }
 
@@ -518,46 +711,64 @@ recordButton.addEventListener("click", async () => {
     };
 
     mediaRecorder.start();
+
     recordButton.classList.add("recording");
     recordButton.textContent = "⏹ DỪNG";
-    toolStatus.textContent = "Đang ghi âm... Nhấn DỪNG khi nói xong.";
+
+    toolStatus.textContent =
+      "Đang ghi âm... Nhấn DỪNG khi nói xong.";
 
   } catch (error) {
-    toolStatus.textContent = "Không mở được micro. Hãy cấp quyền micro cho trình duyệt.";
+    toolStatus.textContent =
+      "Không mở được micro. Hãy kiểm tra quyền micro của ứng dụng.";
   }
 });
 
 async function transcribeAudio(blob) {
-  toolStatus.textContent = "Đang chuyển giọng nói thành văn bản...";
+  toolStatus.textContent =
+    "Đang chuyển giọng nói thành văn bản...";
+
   recordButton.disabled = true;
 
   try {
     const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
+
       reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(new Error("Không đọc được bản ghi."));
+      reader.onerror = () =>
+        reject(new Error("Không đọc được bản ghi."));
+
       reader.readAsDataURL(blob);
     });
 
     const response = await fetch("/api/transcribe", {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ audio: dataUrl })
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        audio: dataUrl
+      })
     });
 
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "Không nhận dạng được giọng nói.");
+      throw new Error(
+        data.error || "Không nhận dạng được giọng nói."
+      );
     }
 
     messageInput.value = data.text.trim();
     messageInput.focus();
-    toolStatus.textContent = "Đã nhận dạng giọng nói. Kiểm tra câu chữ rồi nhấn GỬI.";
+
+    toolStatus.textContent =
+      "Đã nhận dạng giọng nói. Kiểm tra câu chữ rồi nhấn GỬI.";
 
   } catch (error) {
     toolStatus.textContent = error.message;
+
   } finally {
     recordButton.disabled = false;
   }
@@ -583,17 +794,47 @@ if (speechSupported) {
 function cleanTextForSpeech(text) {
   let clean = String(text ?? "");
 
-  clean = clean.replace(/```[\s\S]*?```/g, "Có đoạn mã được đính kèm.");
+  clean = clean.replace(
+    /```[\s\S]*?```/g,
+    "Có đoạn mã được đính kèm."
+  );
+
   clean = clean.replace(/`([^`]+)`/g, "$1");
 
-  clean = clean.replace(/\\\[[\s\S]*?\\\]/g, "Công thức toán.");
-  clean = clean.replace(/\\\([\s\S]*?\\\)/g, "Công thức toán.");
-  clean = clean.replace(/\$\$[\s\S]*?\$\$/g, "Công thức toán.");
-  clean = clean.replace(/\$[^$\n]+\$/g, "Công thức toán.");
+  clean = clean.replace(
+    /\\\[[\s\S]*?\\\]/g,
+    "Công thức toán."
+  );
 
-  clean = clean.replace(/https?:\/\/\S+/g, "đường dẫn liên kết");
-  clean = clean.replace(/!\[([^\]]*)\]\([^)]+\)/g, "Hình ảnh.");
-  clean = clean.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
+  clean = clean.replace(
+    /\\\([\s\S]*?\\\)/g,
+    "Công thức toán."
+  );
+
+  clean = clean.replace(
+    /\$\$[\s\S]*?\$\$/g,
+    "Công thức toán."
+  );
+
+  clean = clean.replace(
+    /\$[^$\n]+\$/g,
+    "Công thức toán."
+  );
+
+  clean = clean.replace(
+    /https?:\/\/\S+/g,
+    "đường dẫn liên kết"
+  );
+
+  clean = clean.replace(
+    /!\[([^\]]*)\]\([^)]+\)/g,
+    "Hình ảnh."
+  );
+
+  clean = clean.replace(
+    /\[([^\]]+)\]\([^)]+\)/g,
+    "$1"
+  );
 
   clean = clean.replace(/^#{1,6}\s*/gm, "");
   clean = clean.replace(/^\s*[-*+]\s+/gm, "");
@@ -614,33 +855,37 @@ function speakText(text) {
     return;
   }
 
-  // ƯU TIÊN BỘ ĐỌC ANDROID TRONG APK.
   if (
     window.Cart3rTTS &&
     typeof window.Cart3rTTS.speak === "function"
   ) {
     try {
       window.Cart3rTTS.speak(cleanText);
+
       toolStatus.textContent =
         "🔊 CART3R đang đọc bằng giọng nói Android...";
+
     } catch (error) {
       console.error("CART3R Android TTS:", error);
-      toolStatus.textContent = "Không thể khởi động giọng đọc Android.";
+
+      toolStatus.textContent =
+        "Không thể khởi động giọng đọc Android.";
     }
 
     return;
   }
 
-  // DỰ PHÒNG KHI MỞ BẰNG TRÌNH DUYỆT.
   if (!speechSupported) {
     toolStatus.textContent =
       "Trình duyệt không hỗ trợ đọc văn bản.";
+
     return;
   }
 
   speechSynthesis.cancel();
 
-  const utterance = new SpeechSynthesisUtterance(cleanText);
+  const utterance =
+    new SpeechSynthesisUtterance(cleanText);
 
   utterance.lang = "vi-VN";
   utterance.rate = 0.95;
@@ -658,11 +903,13 @@ function speakText(text) {
   }
 
   utterance.onstart = () => {
-    toolStatus.textContent = "🔊 CART3R đang đọc câu trả lời...";
+    toolStatus.textContent =
+      "🔊 CART3R đang đọc câu trả lời...";
   };
 
   utterance.onend = () => {
-    toolStatus.textContent = "Đã đọc xong câu trả lời.";
+    toolStatus.textContent =
+      "Đã đọc xong câu trả lời.";
   };
 
   utterance.onerror = event => {
@@ -685,7 +932,9 @@ if (readLastButton) {
 
   readLastButton.addEventListener("click", () => {
     if (!latestAssistantText) {
-      toolStatus.textContent = "Chưa có câu trả lời để đọc.";
+      toolStatus.textContent =
+        "Chưa có câu trả lời để đọc.";
+
       return;
     }
 
@@ -703,14 +952,18 @@ speakButton.addEventListener("click", () => {
     : "🔁 TỰ ĐỌC: TẮT";
 
   if (autoSpeak) {
-    toolStatus.textContent = "Đã bật tự động đọc câu trả lời.";
+    toolStatus.textContent =
+      "Đã bật tự động đọc câu trả lời.";
 
     if (latestAssistantText) {
       speakText(latestAssistantText);
     }
+
   } else {
     stopSpeech();
-    toolStatus.textContent = "Đã tắt tự động đọc.";
+
+    toolStatus.textContent =
+      "Đã tắt tự động đọc.";
   }
 });
 
@@ -723,6 +976,7 @@ async function checkOwner() {
     });
 
     setOwnerStatus(response.ok);
+
   } catch {
     setOwnerStatus(false);
   }
@@ -741,9 +995,12 @@ async function loadDashboard() {
   if (!ownerAuthenticated) return;
 
   try {
-    const response = await fetch("/api/owner/dashboard", {
-      credentials: "same-origin"
-    });
+    const response = await fetch(
+      "/api/owner/dashboard",
+      {
+        credentials: "same-origin"
+      }
+    );
 
     if (response.status === 401) {
       setOwnerStatus(false);
@@ -753,25 +1010,36 @@ async function loadDashboard() {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "Không tải được bảng điều khiển.");
+      throw new Error(
+        data.error || "Không tải được bảng điều khiển."
+      );
     }
 
     chatState.checked = data.settings.chatEnabled;
 
     if (document.activeElement !== systemPromptInput) {
-      systemPromptInput.value = data.settings.systemPrompt;
+      systemPromptInput.value =
+        data.settings.systemPrompt;
     }
 
-    messageCount.textContent = data.stats.totalMessages;
-    replyCount.textContent = data.stats.successfulReplies;
-    uptimeValue.textContent = formatUptime(data.stats.uptimeSeconds);
+    messageCount.textContent =
+      data.stats.totalMessages;
+
+    replyCount.textContent =
+      data.stats.successfulReplies;
+
+    uptimeValue.textContent =
+      formatUptime(data.stats.uptimeSeconds);
 
   } catch (error) {
     settingsMessage.textContent = error.message;
   }
 
   if (!dashboardTimer) {
-    dashboardTimer = setInterval(loadDashboard, 15000);
+    dashboardTimer = setInterval(
+      loadDashboard,
+      15000
+    );
   }
 }
 
@@ -784,43 +1052,59 @@ async function saveSettings() {
   settingsMessage.textContent = "Đang lưu...";
 
   try {
-    const response = await fetch("/api/owner/settings", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chatEnabled: chatState.checked,
-        systemPrompt: systemPromptInput.value
-      })
-    });
+    const response = await fetch(
+      "/api/owner/settings",
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          chatEnabled: chatState.checked,
+          systemPrompt: systemPromptInput.value
+        })
+      }
+    );
 
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "Không thể lưu cài đặt.");
+      throw new Error(
+        data.error || "Không thể lưu cài đặt."
+      );
     }
 
-    settingsMessage.textContent = "Đã lưu cài đặt thành công.";
+    settingsMessage.textContent =
+      "Đã lưu cài đặt thành công.";
+
     await loadDashboard();
 
   } catch (error) {
     settingsMessage.textContent = error.message;
+
   } finally {
     saveSettingsButton.disabled = false;
   }
 }
 
-saveSettingsButton.addEventListener("click", saveSettings);
+saveSettingsButton.addEventListener(
+  "click",
+  saveSettings
+);
 
 /* OWNER LOGIN / LOGOUT */
 
 ownerButton.addEventListener("click", async () => {
   if (ownerAuthenticated) {
     try {
-      const response = await fetch("/api/owner/logout", {
-        method: "POST",
-        credentials: "same-origin"
-      });
+      const response = await fetch(
+        "/api/owner/logout",
+        {
+          method: "POST",
+          credentials: "same-origin"
+        }
+      );
 
       if (!response.ok) {
         throw new Error("Đăng xuất thất bại.");
@@ -838,6 +1122,7 @@ ownerButton.addEventListener("click", async () => {
 
   ownerError.textContent = "";
   ownerPassword.value = "";
+
   ownerModal.classList.remove("hidden");
 });
 
@@ -853,22 +1138,30 @@ ownerModal.addEventListener("click", event => {
 
 ownerForm.addEventListener("submit", async event => {
   event.preventDefault();
+
   ownerError.textContent = "";
 
   try {
-    const response = await fetch("/api/owner/login", {
-      method: "POST",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        password: ownerPassword.value
-      })
-    });
+    const response = await fetch(
+      "/api/owner/login",
+      {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          password: ownerPassword.value
+        })
+      }
+    );
 
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || "Đăng nhập thất bại.");
+      throw new Error(
+        data.error || "Đăng nhập thất bại."
+      );
     }
 
     ownerModal.classList.add("hidden");
