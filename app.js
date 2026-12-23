@@ -234,15 +234,19 @@ function setOwnerStatus(authenticated) {
       clearInterval(dashboardTimer);
       dashboardTimer = null;
     }
+
     selectedOwnerConversationId = null;
+
     if (ownerConversationList) {
       ownerConversationList.replaceChildren();
       ownerConversationList.textContent = "Đăng nhập OWNER để xem lịch sử.";
     }
+
     if (ownerConversationMessages) {
       ownerConversationMessages.replaceChildren();
       ownerConversationMessages.textContent = "Chọn hội thoại để xem nội dung.";
     }
+
     if (ownerHistoryStatus) {
       ownerHistoryStatus.textContent = "Chưa đăng nhập OWNER.";
     }
@@ -279,7 +283,7 @@ function addMessage(role, content, imageUrl = null) {
   return element;
 }
 
-/* IMAGE */
+/* IMAGE: CAMERA + GALLERY */
 
 function fileToDataURL(file) {
   return new Promise((resolve, reject) => {
@@ -327,29 +331,44 @@ async function handleImageSelection(event) {
 
   try {
     toolStatus.textContent = "Đang xử lý ảnh...";
+
     selectedImage = await compressImage(file);
+
     previewImage.src = selectedImage;
     imagePreview.classList.remove("hidden");
+
     toolStatus.textContent = "Đã chọn ảnh. Nhập câu hỏi rồi nhấn GỬI.";
     messageInput.required = false;
+
   } catch (error) {
     toolStatus.textContent = error.message;
     selectedImage = null;
   }
 }
 
-cameraButton.addEventListener("click", () => imageInput.click());
-galleryButton.addEventListener("click", () => galleryInput.click());
+/* CAMERA BUTTON: MỞ CAMERA CHỤP BÀI */
+cameraButton.addEventListener("click", () => {
+  imageInput.click();
+});
 
+/* GALLERY BUTTON: MỞ ALBUM */
+galleryButton.addEventListener("click", () => {
+  galleryInput.click();
+});
+
+/* CẢ HAI DÙNG CHUNG HÀM XỬ LÝ ẢNH */
 imageInput.addEventListener("change", handleImageSelection);
 galleryInput.addEventListener("change", handleImageSelection);
 
 function clearSelectedImage() {
   selectedImage = null;
+
   imageInput.value = "";
   galleryInput.value = "";
+
   previewImage.removeAttribute("src");
   imagePreview.classList.add("hidden");
+
   messageInput.required = true;
 }
 
@@ -551,8 +570,10 @@ async function transcribeAudio(blob) {
     messageInput.value = data.text.trim();
     messageInput.focus();
     toolStatus.textContent = "Đã nhận dạng giọng nói. Kiểm tra câu chữ rồi nhấn GỬI.";
+
   } catch (error) {
     toolStatus.textContent = error.message;
+
   } finally {
     recordButton.disabled = false;
   }
@@ -615,6 +636,7 @@ async function speakText(source) {
   }
 
   const cleanText = makeSpeechText(source);
+
   if (!cleanText) {
     toolStatus.textContent = "Không có nội dung để đọc.";
     return;
@@ -681,6 +703,7 @@ readLastButton.addEventListener("click", () => {
     toolStatus.textContent = "Chưa có câu trả lời để đọc.";
     return;
   }
+
   speakText(latestAssistantText);
 });
 
@@ -691,7 +714,9 @@ async function checkOwner() {
     const response = await fetch("/api/owner/status", {
       credentials: "same-origin"
     });
+
     setOwnerStatus(response.ok);
+
   } catch {
     setOwnerStatus(false);
   }
@@ -719,7 +744,10 @@ async function loadDashboard() {
     }
 
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Không tải được bảng điều khiển.");
+
+    if (!response.ok) {
+      throw new Error(data.error || "Không tải được bảng điều khiển.");
+    }
 
     chatState.checked = data.settings.chatEnabled;
 
@@ -744,7 +772,9 @@ async function loadDashboard() {
 
 function formatOwnerHistoryDate(value) {
   if (!value) return "Không rõ thời gian";
+
   const date = new Date(value);
+
   return Number.isNaN(date.getTime())
     ? "Không rõ thời gian"
     : date.toLocaleString("vi-VN");
