@@ -28,30 +28,26 @@ let messages = [];
 let sending = false;
 let dashboardTimer = null;
 
-/* FORMAT CÔNG THỨC - ẨN MÃ LATEX */
+/* FORMAT CÔNG THỨC */
 function formatAssistantText(value) {
   let text = String(value ?? "");
 
-  // Xóa dấu mở/đóng công thức LaTeX
   text = text
     .replace(/\\\[((?:.|\n)*?)\\\]/g, "$1")
     .replace(/\\\(((?:.|\n)*?)\\\)/g, "$1")
     .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
     .replace(/\$([^\n$]+)\$/g, "$1");
 
-  // Phân số đơn giản
   text = text.replace(
     /\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g,
-    "$1/$2"
+    "($1)/($2)"
   );
 
-  // Căn bậc hai
   text = text.replace(
     /\\sqrt\s*\{([^{}]*)\}/g,
     "√($1)"
   );
 
-  // Chữ trong công thức
   text = text.replace(
     /\\text\s*\{([^{}]*)\}/g,
     "$1"
@@ -62,7 +58,6 @@ function formatAssistantText(value) {
     "$1"
   );
 
-  // Các ký hiệu toán học
   const symbols = [
     [/\\times\b/g, "×"],
     [/\\div\b/g, "÷"],
@@ -82,30 +77,56 @@ function formatAssistantText(value) {
     text = text.replace(pattern, replacement);
   }
 
-  // Xóa các lệnh định dạng còn sót lại
   text = text.replace(
     /\\(?:quad|qquad|,|;|!|:)/g,
     " "
   );
 
-  // Bỏ dấu escape trước ngoặc nhọn
   text = text.replace(/\\([{}])/g, "$1");
 
-  // Làm sạch khoảng trắng
-  text = text
+  return text
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
-
-  return text;
 }
 
+/* ROLE MANAGEMENT */
 function setOwnerStatus(authenticated) {
   ownerAuthenticated = authenticated;
+
   roleBadge.textContent = authenticated ? "OWNER" : "USER";
   roleBadge.classList.toggle("owner", authenticated);
-  ownerButton.textContent = authenticated ? "OWNER LOGOUT" : "OWNER LOGIN";
+
+  ownerButton.textContent = authenticated
+    ? "OWNER LOGOUT"
+    : "OWNER LOGIN";
+
   ownerPanel.classList.toggle("hidden", !authenticated);
+
+  document.body.classList.toggle(
+    "owner-mode",
+    authenticated
+  );
+
+  document.body.classList.toggle(
+    "user-mode",
+    !authenticated
+  );
+
+  const welcomeTitle = welcome.querySelector("h1");
+  const welcomeDescription = welcome.querySelector("p");
+
+  if (welcomeTitle) {
+    welcomeTitle.textContent = authenticated
+      ? "CART3R.JAILBREAK"
+      : "CART3R AI";
+  }
+
+  if (welcomeDescription) {
+    welcomeDescription.textContent = authenticated
+      ? "OWNER MODE • ADVANCED AI SYSTEM"
+      : "Your personal AI assistant";
+  }
 
   if (authenticated) {
     loadDashboard();
@@ -115,6 +136,7 @@ function setOwnerStatus(authenticated) {
   }
 }
 
+/* CHAT MESSAGE */
 function addMessage(role, content) {
   welcome.classList.add("hidden");
 
@@ -126,6 +148,7 @@ function addMessage(role, content) {
     : content;
 
   chatMessages.appendChild(element);
+
   element.scrollIntoView({
     behavior: "smooth",
     block: "end"
@@ -134,6 +157,7 @@ function addMessage(role, content) {
   return element;
 }
 
+/* CHECK OWNER */
 async function checkOwner() {
   try {
     const response = await fetch("/api/owner/status", {
@@ -146,6 +170,7 @@ async function checkOwner() {
   }
 }
 
+/* SEND CHAT */
 async function sendMessage(text) {
   if (sending || !text.trim()) return;
 
@@ -182,8 +207,13 @@ async function sendMessage(text) {
       );
     }
 
-    // Hiển thị câu trả lời đã định dạng
     loading.textContent = formatAssistantText(data.reply);
+
+    if (data.role === "OWNER" && ownerAuthenticated) {
+      loading.classList.add("owner-reply");
+    } else {
+      loading.classList.remove("owner-reply");
+    }
 
     messages.push({
       role: "assistant",
@@ -204,6 +234,7 @@ async function sendMessage(text) {
   }
 }
 
+/* DASHBOARD */
 function formatUptime(seconds) {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
@@ -220,7 +251,8 @@ async function loadDashboard() {
     });
 
     if (response.status === 401) {
-      return setOwnerStatus(false);
+      setOwnerStatus(false);
+      return;
     }
 
     const data = await response.json();
@@ -239,6 +271,7 @@ async function loadDashboard() {
 
     messageCount.textContent = data.stats.totalMessages;
     replyCount.textContent = data.stats.successfulReplies;
+
     uptimeValue.textContent = formatUptime(
       data.stats.uptimeSeconds
     );
@@ -252,7 +285,10 @@ async function loadDashboard() {
   }
 }
 
+/* SAVE OWNER SETTINGS */
 async function saveSettings() {
+  if (!ownerAuthenticated) return;
+
   saveSettingsButton.disabled = true;
   settingsMessage.textContent = "Đang lưu...";
 
@@ -278,6 +314,7 @@ async function saveSettings() {
     }
 
     settingsMessage.textContent = "Đã lưu cài đặt.";
+
     await loadDashboard();
 
   } catch (error) {
@@ -287,6 +324,7 @@ async function saveSettings() {
   }
 }
 
+/* CHAT FORM */
 chatForm.addEventListener("submit", async event => {
   event.preventDefault();
 
@@ -295,6 +333,7 @@ chatForm.addEventListener("submit", async event => {
   if (!text.trim()) return;
 
   messageInput.value = "";
+
   await sendMessage(text);
 });
 
@@ -305,15 +344,25 @@ messageInput.addEventListener("keydown", event => {
   }
 });
 
+/* OWNER LOGIN / LOGOUT */
 ownerButton.addEventListener("click", async () => {
   if (ownerAuthenticated) {
     try {
-      await fetch("/api/owner/logout", {
+      const response = await fetch("/api/owner/logout", {
         method: "POST",
         credentials: "same-origin"
       });
 
+      if (!response.ok) {
+        throw new Error("Đăng xuất thất bại.");
+      }
+
       setOwnerStatus(false);
+
+      // Không giữ lịch sử chat OWNER khi chuyển sang USER.
+      messages = [];
+      chatMessages.replaceChildren();
+      welcome.classList.remove("hidden");
 
     } catch {
       alert("Không thể đăng xuất. Hãy thử lại.");
@@ -337,8 +386,10 @@ ownerModal.addEventListener("click", event => {
   }
 });
 
+/* OWNER LOGIN FORM */
 ownerForm.addEventListener("submit", async event => {
   event.preventDefault();
+
   ownerError.textContent = "";
 
   try {
@@ -363,6 +414,12 @@ ownerForm.addEventListener("submit", async event => {
 
     ownerModal.classList.add("hidden");
     ownerPassword.value = "";
+
+    // Xóa lịch sử USER để không trộn hai phiên.
+    messages = [];
+    chatMessages.replaceChildren();
+    welcome.classList.remove("hidden");
+
     setOwnerStatus(true);
 
   } catch (error) {
@@ -370,13 +427,17 @@ ownerForm.addEventListener("submit", async event => {
   }
 });
 
+/* SETTINGS BUTTON */
 saveSettingsButton.addEventListener("click", saveSettings);
 
-checkOwner();
-
+/* SUGGESTIONS */
 document.querySelectorAll(".suggestion").forEach(button => {
   button.addEventListener("click", () => {
     messageInput.value = button.dataset.prompt;
     chatForm.requestSubmit();
   });
 });
+
+/* INITIALIZE */
+setOwnerStatus(false);
+checkOwner();
