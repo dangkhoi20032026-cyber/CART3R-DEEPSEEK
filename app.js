@@ -699,7 +699,6 @@ recordButton.addEventListener("click", async () => {
   toolStatus.textContent = "Đang yêu cầu quyền truy cập micro...";
 
   try {
-    // Android native bridge nếu có.
     if (
       window.Cart3rTTS &&
       typeof window.Cart3rTTS.requestMicrophonePermission === "function"
@@ -711,7 +710,6 @@ recordButton.addEventListener("click", async () => {
       }
     }
 
-    // Yêu cầu quyền trực tiếp từ WebView.
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
@@ -1252,10 +1250,71 @@ document.querySelectorAll(".suggestion").forEach(button => {
   });
 });
 
+/* RESTORE SAVED CHAT */
+
+async function loadChatHistory() {
+  try {
+    const response = await fetch("/api/history", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store"
+    });
+
+    if (!response.ok) {
+      if (response.status !== 503) {
+        console.warn(
+          "CART3R history could not be loaded:",
+          response.status
+        );
+      }
+      return;
+    }
+
+    const data = await response.json();
+
+    if (!Array.isArray(data.messages)) return;
+
+    const restored = data.messages
+      .filter(item =>
+        item &&
+        ["user", "assistant"].includes(item.role) &&
+        typeof item.content === "string"
+      )
+      .map(item => ({
+        role: item.role,
+        content: item.content
+      }));
+
+    if (!restored.length) return;
+
+    messages = restored;
+    latestAssistantText = "";
+
+    chatMessages.replaceChildren();
+    welcome.classList.add("hidden");
+
+    for (const item of restored) {
+      addMessage(item.role, item.content);
+
+      if (item.role === "assistant") {
+        latestAssistantText = item.content;
+      }
+    }
+
+    if (readLastButton) {
+      readLastButton.disabled = !latestAssistantText.trim();
+    }
+
+  } catch (error) {
+    console.error("CART3R history load:", error);
+  }
+}
+
 /* INIT */
 
 setOwnerStatus(false);
 checkOwner();
+loadChatHistory();
 
 if (readLastButton) {
   readLastButton.disabled = true;
