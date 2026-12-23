@@ -1,4 +1,8 @@
 const $ = selector => document.querySelector(selector);
+// Kiểm tra hỗ trợ đọc văn bản
+const speechSupported =
+  "speechSynthesis" in window &&
+  "SpeechSynthesisUtterance" in window;
 
 const chatForm = $("#chatForm");
 const messageInput = $("#messageInput");
