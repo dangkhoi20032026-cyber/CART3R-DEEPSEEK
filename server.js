@@ -31,6 +31,62 @@ const COOKIE_SECURE = process.env.NODE_ENV === "production";
 
 const sessions = new Map();
 
+/* SUPABASE CHAT HISTORY */
+const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const CHAT_COOKIE = "cart3r_chat_id";
+const CHAT_COOKIE_TTL = 365 * 24 * 60 * 60 * 1000;
+
+function getOrCreateChatId(req, res) {
+  const cookie = req.headers.cookie || "";
+  const match = cookie.match(/(?:^|;\s*)cart3r_chat_id=([a-f0-9-]{36})(?:;|$)/i);
+  if (match) return match[1];
+
+  const id = crypto.randomUUID();
+  res.append("Set-Cookie",
+    `${CHAT_COOKIE}=${id}; Max-Age=${Math.floor(CHAT_COOKIE_TTL / 1000)}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE ? "; Secure" : ""}`
+  );
+  return id;
+}
+
+async function saveChatMessages(conversationId, userText, assistantText, hadImage) {
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+    console.warn("Supabase history is not configured.");
+    return;
+  }
+
+  const rows = [
+    {
+      conversation_id: conversationId,
+      role: "user",
+      content: userText + (hadImage ? "\n[Đã gửi kèm ảnh]" : "")
+    },
+    {
+      conversation_id: conversationId,
+      role: "assistant",
+      content: assistantText
+    }
+  ];
+
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/chat_messages`, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_SERVICE_ROLE_KEY,
+      Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal"
+    },
+    body: JSON.stringify(rows),
+    signal: AbortSignal.timeout(15000)
+  });
+
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Supabase save failed (${response.status}): ${detail.slice(0, 300)}`);
+  }
+}
+
+/* USER PROMPT */
 const USER_SYSTEM_PROMPT = `
 Bạn là CART3R, trợ lý AI dành cho người dùng.
 
@@ -154,7 +210,6 @@ app.use(helmet({
   }
 }));
 
-// JSON lớn hơn bình thường để nhận ảnh/âm thanh đã mã hóa Base64.
 app.use(express.json({ limit: "32mb" }));
 
 app.use("/api/", rateLimit({
@@ -633,6 +688,70 @@ app.post("/api/transcribe", audioLimiter, async (req, res) => {
   }
 });
 
+/* CHAT HISTORY API */
+
+app.get("/api/history", async (req, res) => {
+  try {
+    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+      return res.status(503).json({
+        error: "Supabase chưa được cấu hình."
+      });
+    }
+
+    const cookie = req.headers.cookie || "";
+    const match = cookie.match(
+      /(?:^|;\s*)cart3r_chat_id=([a-f0-9-]{36})(?:;|$)/i
+    );
+
+    const conversationId = match
+      ? match[1]
+      : crypto.randomUUID();
+
+    if (!match) {
+      res.append("Set-Cookie",
+        `${CHAT_COOKIE}=${conversationId}; Max-Age=${Math.floor(CHAT_COOKIE_TTL / 1000)}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE ? "; Secure" : ""}`
+      );
+    }
+
+    const query = new URLSearchParams({
+      select: "role,content,created_at",
+      conversation_id: `eq.${conversationId}`,
+      order: "created_at.asc",
+      limit: "200"
+    });
+
+    const response = await fetch(
+      `${SUPABASE_URL}/rest/v1/chat_messages?${query}`,
+      {
+        headers: {
+          apikey: SUPABASE_SERVICE_ROLE_KEY,
+          Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`
+        },
+        signal: AbortSignal.timeout(15000)
+      }
+    );
+
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error(
+        `Supabase load failed (${response.status}): ${detail.slice(0, 300)}`
+      );
+    }
+
+    res.set("Cache-Control", "no-store");
+    res.json({
+      ok: true,
+      messages: await response.json()
+    });
+
+  } catch (error) {
+    console.error("Chat history error:", error);
+    res.status(500).json({
+      error: "Không tải được lịch sử chat."
+    });
+  }
+});
+
 /* CHAT */
 
 app.post("/api/chat", chatLimiter, async (req, res) => {
@@ -705,7 +824,6 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
       }
     }
 
-    // Chỉ lấy quyền OWNER từ cookie phiên phía máy chủ.
     const selectedPrompt = owner
       ? adminSettings.systemPrompt
       : USER_SYSTEM_PROMPT;
@@ -713,13 +831,11 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     const activeSystemPrompt =
       selectedPrompt + "\n\n" + MATH_OUTPUT_RULES;
 
-    // Tạo bản sao để không sửa dữ liệu gốc của request.
     const modelConversation = conversation.map(message => ({
       role: message.role,
       content: message.content
     }));
 
-    // Nếu có ảnh, đính kèm ảnh vào tin nhắn user cuối cùng.
     if (image) {
       let lastUserIndex = -1;
 
@@ -802,6 +918,40 @@ app.post("/api/chat", chatLimiter, async (req, res) => {
     }
 
     stats.successfulReplies++;
+
+    // Lưu tin nhắn USER và câu trả lời AI.
+    // Không lưu ảnh Base64.
+    const lastUserMessage = [...conversation]
+      .reverse()
+      .find(message => message.role === "user");
+
+    if (lastUserMessage) {
+      const cookie = req.headers.cookie || "";
+      const match = cookie.match(
+        /(?:^|;\s*)cart3r_chat_id=([a-f0-9-]{36})(?:;|$)/i
+      );
+
+      const conversationId = match
+        ? match[1]
+        : crypto.randomUUID();
+
+      if (!match) {
+        res.append("Set-Cookie",
+          `${CHAT_COOKIE}=${conversationId}; Max-Age=${Math.floor(CHAT_COOKIE_TTL / 1000)}; Path=/; HttpOnly; SameSite=Lax${COOKIE_SECURE ? "; Secure" : ""}`
+        );
+      }
+
+      try {
+        await saveChatMessages(
+          conversationId,
+          lastUserMessage.content,
+          reply,
+          Boolean(image)
+        );
+      } catch (historyError) {
+        console.error("Could not save chat history:", historyError);
+      }
+    }
 
     res.json({
       reply,
