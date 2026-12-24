@@ -27,15 +27,25 @@ const ownerConversationList = $("#ownerConversationList");
 const ownerConversationMessages = $("#ownerConversationMessages");
 const ownerHistoryStatus = $("#ownerHistoryStatus");
 const refreshOwnerHistoryButton = $("#refreshOwnerHistoryButton");
+
 let selectedOwnerConversationId = null;
 
-const imageInput = $("#imageInput");
+/* CAMERA + GALLERY ELEMENTS */
+
 const cameraButton = $("#cameraButton");
+const cameraModal = $("#cameraModal");
+const cameraVideo = $("#cameraVideo");
+const captureButton = $("#captureButton");
+const closeCameraButton = $("#closeCameraButton");
+const cancelCameraButton = $("#cancelCameraButton");
+const cameraStatus = $("#cameraStatus");
+
 const galleryInput = $("#galleryInput");
 const galleryButton = $("#galleryButton");
 const imagePreview = $("#imagePreview");
 const previewImage = $("#previewImage");
 const removeImageButton = $("#removeImageButton");
+
 const recordButton = $("#recordButton");
 const speakButton = $("#speakButton");
 const readLastButton = $("#readLastButton");
@@ -49,6 +59,8 @@ let librariesReady = null;
 let libraryLoaders = new Map();
 
 let selectedImage = null;
+let cameraStream = null;
+
 let mediaRecorder = null;
 let audioChunks = [];
 let recording = false;
@@ -346,24 +358,150 @@ async function handleImageSelection(event) {
   }
 }
 
-/* CAMERA BUTTON: MỞ CAMERA CHỤP BÀI */
-cameraButton.addEventListener("click", () => {
-  imageInput.click();
+/* STOP CAMERA */
+
+function stopCamera() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+  }
+
+  if (cameraVideo) {
+    cameraVideo.srcObject = null;
+  }
+
+  if (cameraModal) {
+    cameraModal.classList.add("hidden");
+  }
+}
+
+/* OPEN LIVE CAMERA */
+
+async function openCamera() {
+  if (!cameraModal || !cameraVideo || !captureButton) {
+    toolStatus.textContent =
+      "Thiếu giao diện camera trong index.html. Hãy thêm cameraModal và cameraVideo.";
+    return;
+  }
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    toolStatus.textContent =
+      "Camera không được hỗ trợ. Hãy mở CART3R bằng Chrome qua HTTPS.";
+    return;
+  }
+
+  try {
+    cameraButton.disabled = true;
+    toolStatus.textContent = "Đang khởi động camera...";
+    cameraStatus.textContent = "Đang kết nối camera...";
+
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 }
+      },
+      audio: false
+    });
+
+    cameraVideo.srcObject = cameraStream;
+    cameraModal.classList.remove("hidden");
+
+    await cameraVideo.play();
+
+    cameraStatus.textContent =
+      "Camera đã sẵn sàng. Nhấn CHỤP ẢNH.";
+
+  } catch (error) {
+    console.error("CART3R camera:", error);
+
+    stopCamera();
+
+    if (error.name === "NotAllowedError" ||
+        error.name === "PermissionDeniedError") {
+      toolStatus.textContent =
+        "Bạn chưa cấp quyền camera cho trình duyệt. Hãy cấp quyền Camera trong cài đặt Chrome.";
+    } else if (error.name === "NotFoundError") {
+      toolStatus.textContent =
+        "Không tìm thấy camera trên thiết bị.";
+    } else {
+      toolStatus.textContent =
+        "Không mở được camera. Hãy kiểm tra quyền camera và thử lại.";
+    }
+
+  } finally {
+    cameraButton.disabled = false;
+  }
+}
+
+cameraButton.addEventListener("click", openCamera);
+
+/* CAPTURE PHOTO */
+
+captureButton?.addEventListener("click", () => {
+  if (!cameraVideo.videoWidth || !cameraVideo.videoHeight) {
+    cameraStatus.textContent = "Camera chưa sẵn sàng.";
+    return;
+  }
+
+  try {
+    const canvas = document.createElement("canvas");
+
+    canvas.width = cameraVideo.videoWidth;
+    canvas.height = cameraVideo.videoHeight;
+
+    const context = canvas.getContext("2d");
+
+    context.drawImage(
+      cameraVideo,
+      0,
+      0,
+      canvas.width,
+      canvas.height
+    );
+
+    selectedImage = canvas.toDataURL("image/jpeg", 0.82);
+
+    previewImage.src = selectedImage;
+    imagePreview.classList.remove("hidden");
+
+    messageInput.required = false;
+
+    stopCamera();
+
+    toolStatus.textContent =
+      "Đã chụp ảnh. Nhập câu hỏi rồi nhấn GỬI.";
+
+  } catch (error) {
+    console.error("CART3R capture:", error);
+    cameraStatus.textContent = "Không thể chụp ảnh.";
+  }
 });
 
-/* GALLERY BUTTON: MỞ ALBUM */
+/* CLOSE CAMERA */
+
+closeCameraButton?.addEventListener("click", stopCamera);
+cancelCameraButton?.addEventListener("click", stopCamera);
+
+cameraModal?.addEventListener("click", event => {
+  if (event.target === cameraModal) {
+    stopCamera();
+  }
+});
+
+/* GALLERY BUTTON */
+
 galleryButton.addEventListener("click", () => {
   galleryInput.click();
 });
 
-/* CẢ HAI DÙNG CHUNG HÀM XỬ LÝ ẢNH */
-imageInput.addEventListener("change", handleImageSelection);
 galleryInput.addEventListener("change", handleImageSelection);
+
+/* CLEAR IMAGE */
 
 function clearSelectedImage() {
   selectedImage = null;
 
-  imageInput.value = "";
   galleryInput.value = "";
 
   previewImage.removeAttribute("src");
